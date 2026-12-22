@@ -3,7 +3,7 @@
     android:minWidth="180dp"
     android:minHeight="110dp"
     android:updatePeriodMillis="900000"
-    android:previewImage="@android:drawable/sym_def_app_icon"
+    android:previewImage="@mipmap/ic_launcher"
     android:initialLayout="@layout/widget_skoda"
     android:configure="com.skodadash.ultra.WidgetConfigActivity"
     android:widgetCategory="home_screen"

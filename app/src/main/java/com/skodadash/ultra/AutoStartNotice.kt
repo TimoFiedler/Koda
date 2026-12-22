@@ -24,7 +24,7 @@ object AutoStartNotice {
             NotificationCompat.Builder(context, CHANNEL)
                 .setContentTitle("Auto Erkennung ist nicht aktiv")
                 .setContentText("Tippen zum Starten. Dauerhaft geht es mit Standort \"Immer zulassen\".")
-                .setSmallIcon(android.R.drawable.ic_menu_compass)
+                .setSmallIcon(R.drawable.ic_auto)
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .build()

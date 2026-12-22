@@ -24,7 +24,8 @@ object TripControl {
     fun resumeTrip(context: Context): Boolean =
         startForeground(context, TripService::class.java, TripService.ACTION_RESUME)
 
-    fun stopTrip(context: Context) = send(context, TripService::class.java, TripService.ACTION_STOP)
+    fun stopTrip(context: Context, parked: Boolean = false) =
+        send(context, TripService::class.java, if (parked) TripService.ACTION_STOP_PARKED else TripService.ACTION_STOP)
 
     fun startAuto(context: Context): Boolean =
         startForeground(context, AutoTripService::class.java, AutoTripService.ACTION_START)

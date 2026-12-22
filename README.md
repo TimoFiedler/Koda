@@ -3,10 +3,12 @@
 Android-App für Skoda-Fahrzeuge: Fahrzeugdaten auf einen Blick, Fahrten per GPS aufzeichnen und ein
 Widget für den Startbildschirm. Privates Projekt, keine offizielle App von Škoda.
 
-- **Dashboard:** Tank oder Akku, Reichweite, Kilometerstand, Verriegelung, Ladestatus
-- **Fahrten-Tracker:** manuell oder automatisch ab 10, 15 oder 25 km/h, mit Karte, Replay, Punkten,
-  Kosten, Erfolgen und GPX-Export
-- **Widget:** Inhalte, Layout, Schriftgröße und Farben einstellbar, pro Widget getrennt
+- **Start:** Tank oder Akku, Reichweite, Kilometerstand, Verriegelung, Parkplatz und Wochenübersicht
+- **Cockpit:** Live-Karte mit Tacho, Strecke, Dauer und GPS-Qualität
+- **Fahrten:** Suche, Kategorien, nach Tempo gefärbte Route, Tempo- und Höhenkurve, GPX und CSV
+- **Statistik:** Woche, Monat, Jahr und gesamt, mit Kosten, Fahrstil und Erfolgen
+- **Automatik:** Start per GPS ab 10, 15 oder 25 km/h oder per Bluetooth-Verbindung zum Auto
+- **Widget:** Inhalte, Schriftgröße und Farben einstellbar, pro Widget getrennt
 
 Änderungen stehen im [CHANGELOG](CHANGELOG.md).
 
@@ -15,20 +17,22 @@ Widget für den Startbildschirm. Privates Projekt, keine offizielle App von Ško
 1. APK installieren: neueste Version unter [Releases](https://github.com/TimoFiedler/Koda/releases/latest).
    Beim Umstieg von einer älteren Version zuerst „Updates und Signatur“ lesen.
 2. In der MySkoda App unter Profil → Einstellungen → Drittanbieter-Zugriff einen API-Key erstellen.
-3. In SkodaDash API-Key und FIN eingeben und den Antrieb wählen (Verbrenner, Elektro, Hybrid).
+3. In SkodaDash unter **Profil** API-Key und FIN eingeben und den Antrieb wählen. Fahrten aufzeichnen geht
+   auch ohne.
 4. Standort **genau** freigeben. Für die Auto-Erkennung nach einem Handy-Neustart zusätzlich
    „Immer zulassen“, die App fragt beim Einschalten danach.
 
 ## Gut zu wissen
 
 - **API-Limit:** höchstens 20 Anfragen pro Stunde. Die App ruft nur ab, wenn die Daten älter als
-  15 Minuten sind oder du auf „Aktualisieren“ tippst. Jede Anfrage zählt, auch eine fehlgeschlagene.
+  15 Minuten sind oder du oben rechts aktualisierst. Jede Anfrage zählt, auch eine fehlgeschlagene.
 - **Auto-Erkennung:** Start nach drei GPS-Messungen über der Schwelle, Ende nach 2 Minuten Stillstand.
 - **Abbruch:** Eine laufende Fahrt wird alle 10 Sekunden zwischengespeichert. Beendet Android die App,
   läuft die Fahrt weiter oder wird beim nächsten Öffnen gesichert.
-- **Messung:** Punkte mit mehr als 30 m Ungenauigkeit und Sprünge über 200 m zählen nicht. Für richtige
-  Werte bei Bremsen, Gas und Kurven muss das Handy flach liegen, Oberkante in Fahrtrichtung.
-- **Kosten** sind Schätzungen mit festen Durchschnittswerten, siehe `CostCalculator.kt`.
+- **Messung:** Ein Kalman-Filter glättet die Positionen, die Strecke kommt aus Tempo mal Zeit. Messungen mit
+  mehr als 50 m Ungenauigkeit zählen nicht, am Anfang wartet die App bis zu 30 Sekunden auf unter 20 m.
+- **Kosten** sind Schätzungen. Verbrauch und Preise trägst du im Profil ein.
+- **Sicherung:** Unter Profil → Daten lassen sich alle Fahrten als Datei sichern und wieder einlesen.
 
 ## Datenschutz
 
@@ -61,6 +65,9 @@ Dann im Repo unter Settings → Secrets and variables → Actions anlegen:
 | `SIGNING_KEY_ALIAS` | `skodadash` |
 
 ### Einmalig: Daten beim Wechsel der Signatur mitnehmen
+
+Ab Version 7.0 geht das in der App: vorher **Sicherung erstellen**, nach der Neuinstallation **Sicherung
+einlesen**, API-Key und FIN neu eingeben. Der Weg über USB ist nur für ältere Versionen nötig:
 
 Die bisherigen APKs sind Debug-Versionen, deshalb kommt man per USB-Debugging an ihre Daten. **Vor** dem
 Deinstallieren sichern:
@@ -107,10 +114,14 @@ sh scripts/emulator-test.sh    # Tests auf einem laufenden Emulator, schaltet de
 | Bereich | Dateien |
 |---|---|
 | API | `SkodaApi`, `VehicleParser`, `RateLimiter`, `VehicleRepository`, `VehicleCache` |
-| Fahrt aufzeichnen | `TripService` (Android), `TripRecorder` (Rechnen), `ActiveTripStore` (Zwischenstand) |
-| Auto-Erkennung | `AutoTripService` (Android), `AutoTripDetector` (Entscheidung), `BootReceiver` |
-| Fahrten speichern | `TripStorage`, `TripJson` |
-| Auswertung | `TripStats`, `StatsHelper`, `CostCalculator`, `Achievements`, `GpxWriter` |
-| Einstellungen | `SettingsRepository`, `SecretSettings`, `SecretCipher` |
+| Fahrt aufzeichnen | `TripService` (Android), `TripRecorder` (Rechnen), `PositionFilter`, `ManeuverDetector`, `LocationSource` |
+| Zwischenstand | `ActiveTripStore` |
+| Automatik | `AutoTripService`, `AutoTripDetector`, `BluetoothReceiver`, `BluetoothTrigger`, `BootReceiver` |
+| Fahrten speichern | `TripStorage` (auch Sicherung), `TripJson` |
+| Auswertung | `TripStats`, `StatsPeriod`, `CostCalculator`, `Achievements`, `CsvWriter`, `GpxWriter` |
+| Oberfläche | `MainActivity`, `*Fragment`, `TripDetailActivity`, `Charts`, `TripMap` |
+| Einstellungen | `SettingsRepository`, `SecretSettings`, `SecretCipher`, `Accent` |
+
+`ScreensTest` baut jeden Bildschirm ohne Emulator auf und legt Bilder unter `app/build/screens` ab.
 
 Die Tests benutzen nur erfundene Daten und rufen nie den Skoda-Server auf.

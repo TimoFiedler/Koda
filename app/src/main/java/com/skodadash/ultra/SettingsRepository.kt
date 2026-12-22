@@ -3,6 +3,7 @@ package com.skodadash.ultra
 import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -17,64 +18,65 @@ class SettingsRepository(private val context: Context) {
     private val engineTypeKey = stringPreferencesKey("engine_type")
     private val autoTripKey = booleanPreferencesKey("auto_trip_enabled")
     private val autoTripThresholdKey = intPreferencesKey("auto_trip_threshold")
-    private val appThemeKey = stringPreferencesKey("app_theme")
-    private val widgetAccentKey = stringPreferencesKey("widget_accent")
-    private val appAccentKey = stringPreferencesKey("app_accent")
-    private val customBgKey = stringPreferencesKey("custom_bg_hex")
-    private val customAccentKey = stringPreferencesKey("custom_accent_hex")
-    private val customTextKey = stringPreferencesKey("custom_text_hex")
-    private val widgetCustomBgKey = stringPreferencesKey("widget_custom_bg")
-    private val widgetCustomAccentKey = stringPreferencesKey("widget_custom_accent")
-    private val widgetCustomTextKey = stringPreferencesKey("widget_custom_text")
     private val carModelKey = stringPreferencesKey("car_model")
     private val profileImageKey = stringPreferencesKey("profile_image_uri")
+    private val litersKey = doublePreferencesKey("liters_per_100km")
+    private val kwhKey = doublePreferencesKey("kwh_per_100km")
+    private val fuelPriceKey = doublePreferencesKey("euro_per_liter")
+    private val powerPriceKey = doublePreferencesKey("euro_per_kwh")
+
+    private suspend fun values() = context.dataStore.data.first()
 
     suspend fun saveApiKey(key: String) = secrets.write("api_key", key)
     suspend fun saveVin(vin: String) = secrets.write("vin", vin)
     suspend fun getApiKey(): String = secrets.read("api_key")
     suspend fun getVin(): String = secrets.read("vin")
+    suspend fun isConnected(): Boolean = getApiKey().isNotEmpty() && getVin().isNotEmpty()
 
-    suspend fun saveEngineType(type: EngineType) { context.dataStore.edit { it[engineTypeKey] = type.key } }
-    suspend fun getEngineType(): EngineType = EngineType.fromKey(context.dataStore.data.first()[engineTypeKey])
+    /** Verbrauchswerte gehören zum Antrieb und fallen beim Wechsel auf die Vorgabe zurück. */
+    suspend fun saveEngineType(type: EngineType) {
+        context.dataStore.edit {
+            if (EngineType.fromKey(it[engineTypeKey]) != type) {
+                it.remove(litersKey)
+                it.remove(kwhKey)
+            }
+            it[engineTypeKey] = type.key
+        }
+    }
+
+    suspend fun getEngineType(): EngineType = EngineType.fromKey(values()[engineTypeKey])
+
+    suspend fun saveCosts(costs: CostSettings) {
+        context.dataStore.edit {
+            it[litersKey] = costs.litersPer100Km
+            it[kwhKey] = costs.kwhPer100Km
+            it[fuelPriceKey] = costs.euroPerLiter
+            it[powerPriceKey] = costs.euroPerKwh
+        }
+    }
+
+    suspend fun getCosts(): CostSettings {
+        val values = values()
+        val default = CostSettings.defaults(EngineType.fromKey(values[engineTypeKey]))
+        return CostSettings(
+            litersPer100Km = values[litersKey] ?: default.litersPer100Km,
+            kwhPer100Km = values[kwhKey] ?: default.kwhPer100Km,
+            euroPerLiter = values[fuelPriceKey] ?: default.euroPerLiter,
+            euroPerKwh = values[powerPriceKey] ?: default.euroPerKwh
+        )
+    }
 
     suspend fun saveAutoTripEnabled(enabled: Boolean) { context.dataStore.edit { it[autoTripKey] = enabled } }
-    suspend fun getAutoTripEnabled(): Boolean = context.dataStore.data.first()[autoTripKey] ?: false
+    suspend fun getAutoTripEnabled(): Boolean = values()[autoTripKey] ?: false
 
     suspend fun saveAutoTripThreshold(threshold: Int) { context.dataStore.edit { it[autoTripThresholdKey] = threshold } }
-    suspend fun getAutoTripThreshold(): Int = context.dataStore.data.first()[autoTripThresholdKey] ?: 15
-
-    suspend fun saveAppTheme(theme: String) { context.dataStore.edit { it[appThemeKey] = theme } }
-    suspend fun getAppTheme(): String = context.dataStore.data.first()[appThemeKey] ?: "creme"
-
-    suspend fun saveWidgetAccent(accent: String) { context.dataStore.edit { it[widgetAccentKey] = accent } }
-    suspend fun getWidgetAccent(): String = context.dataStore.data.first()[widgetAccentKey] ?: "brown"
-
-    suspend fun saveAppAccent(accent: String) { context.dataStore.edit { it[appAccentKey] = accent } }
-    suspend fun getAppAccent(): String = context.dataStore.data.first()[appAccentKey] ?: "brown"
-
-    suspend fun saveCustomBgHex(hex: String) { context.dataStore.edit { it[customBgKey] = hex } }
-    suspend fun getCustomBgHex(): String = context.dataStore.data.first()[customBgKey] ?: ""
-
-    suspend fun saveCustomAccentHex(hex: String) { context.dataStore.edit { it[customAccentKey] = hex } }
-    suspend fun getCustomAccentHex(): String = context.dataStore.data.first()[customAccentKey] ?: ""
-
-    suspend fun saveCustomTextHex(hex: String) { context.dataStore.edit { it[customTextKey] = hex } }
-    suspend fun getCustomTextHex(): String = context.dataStore.data.first()[customTextKey] ?: ""
-
-    suspend fun saveWidgetCustomBg(hex: String) { context.dataStore.edit { it[widgetCustomBgKey] = hex } }
-    suspend fun getWidgetCustomBg(): String = context.dataStore.data.first()[widgetCustomBgKey] ?: ""
-
-    suspend fun saveWidgetCustomAccent(hex: String) { context.dataStore.edit { it[widgetCustomAccentKey] = hex } }
-    suspend fun getWidgetCustomAccent(): String = context.dataStore.data.first()[widgetCustomAccentKey] ?: ""
-
-    suspend fun saveWidgetCustomText(hex: String) { context.dataStore.edit { it[widgetCustomTextKey] = hex } }
-    suspend fun getWidgetCustomText(): String = context.dataStore.data.first()[widgetCustomTextKey] ?: ""
+    suspend fun getAutoTripThreshold(): Int = values()[autoTripThresholdKey] ?: 15
 
     suspend fun saveCarModel(model: String) { context.dataStore.edit { it[carModelKey] = model } }
-    suspend fun getCarModel(): String = context.dataStore.data.first()[carModelKey] ?: "SCALA"
+    suspend fun getCarModel(): String = values()[carModelKey] ?: "Scala"
 
     suspend fun saveProfileImageUri(uri: String) { context.dataStore.edit { it[profileImageKey] = uri } }
-    suspend fun getProfileImageUri(): String = context.dataStore.data.first()[profileImageKey] ?: ""
+    suspend fun getProfileImageUri(): String = values()[profileImageKey] ?: ""
 
     suspend fun clear() { context.dataStore.edit { it.clear() } }
 }

@@ -2,7 +2,6 @@ package com.skodadash.ultra
 
 import org.json.JSONException
 import org.json.JSONObject
-import kotlin.math.abs
 import kotlin.math.sqrt
 
 data class GpsSample(
@@ -12,7 +11,28 @@ data class GpsSample(
     /** m/s, null wenn das GPS keine Geschwindigkeit liefert */
     val speedMs: Double?,
     val altitude: Double?,
-    val time: Long
+    /** Zeitpunkt der Messung, nicht des Empfangs */
+    val time: Long,
+    /** Fahrtrichtung in Grad, 0 = Norden, 90 = Osten */
+    val bearingDeg: Double? = null,
+    val speedAccuracyMs: Double? = null
+)
+
+/** Momentaufnahme für die Anzeige während der Fahrt. */
+data class LiveTrip(
+    val startTime: Long,
+    val isAuto: Boolean,
+    val speedKmh: Double,
+    val distanceMeters: Double,
+    val maxSpeedKmh: Double,
+    val movingAverageKmh: Double,
+    val accuracyMeters: Float?,
+    val altitude: Double?,
+    val bearingDeg: Double?,
+    val gForce: Double,
+    val longitudinal: Double,
+    val lateral: Double,
+    val track: List<TripPoint>
 )
 
 /**
@@ -32,94 +52,139 @@ class TripRecorder(
     private var movingSpeedSum = 0.0
     private var movingCount = 0
     private var maxG = 0.0
-    private var maxAccel = 0.0
-    private var maxBrake = 0.0
     private var pointCount = 0
-    private var warmupPoints = 0
-    private var lastEventTime = 0L
+
+    /** Letzter Moment, in dem das Auto gefahren ist. */
+    var lastMovingAt = startTime
+        private set
 
     private val track = TrackBuffer(TripStorage.MAX_STORED_POINTS)
     private val events = ArrayList<TripEvent>()
     private var standstill = StandstillTracker()
+    private val filter = PositionFilter()
+    private val maneuvers = ManeuverDetector()
 
-    private var lastSample: GpsSample? = null
+    /** Letzte verwendete Messung, mit geglätteter Position. */
+    private var last: GpsSample? = null
+    private var lastSpeedEvent = 0L
     private var filteredX = 0f
     private var filteredY = 0f
     private var filteredZ = 0f
+    private var currentG = 0.0
 
     /** Verarbeitet eine GPS-Position. Liefert die Geschwindigkeit in km/h oder null, wenn sie verworfen wurde. */
     fun onLocation(sample: GpsSample): Double? {
-        if (sample.accuracy > 30f) return null
         if (sample.lat == 0.0 && sample.lon == 0.0) return null
+        // Am Anfang auf ein gutes Signal warten, sonst beginnt die Route am falschen Ort
+        val limit = if (last == null && sample.time - startTime < WAIT_FOR_GOOD_FIX_MS) START_ACCURACY_M else MAX_ACCURACY_M
+        if (sample.accuracy > limit) return null
+        if (last != null && sample.time <= last!!.time) return null
 
-        // Erste 3 Punkte nicht zählen, das GPS springt beim Start
-        warmupPoints++
-        if (warmupPoints <= WARMUP_POINTS) {
-            lastSample = sample
-            return null
-        }
+        val fix = filter.update(sample) ?: return null
+        val speedMs = sample.speedMs?.takeIf { it in 0.0..MAX_SPEED_MS }
+        val current = sample.copy(lat = fix.lat, lon = fix.lon, speedMs = speedMs)
 
-        val speedKmh = (sample.speedMs ?: 0.0) * 3.6
-        if (speedKmh >= 0 && speedKmh < 300) {
-            if (speedKmh > maxSpeedKmh) maxSpeedKmh = speedKmh
-            speedSum += speedKmh
-            speedCount++
-            if (speedKmh > 2.0) {
-                movingSpeedSum += speedKmh
-                movingCount++
-            }
-        }
+        last?.let { previous -> addSegment(previous, current) }
+        last = current
 
+        val speedKmh = (speedMs ?: 0.0) * 3.6
+        if (speedMs != null) countSpeed(speedKmh)
+        if (speedKmh >= StandstillTracker.STANDING_BELOW_KMH) lastMovingAt = current.time
         pointCount++
-        track.last?.let { previous ->
-            standstill.onSegment(sample.time - previous.time, distance(previous.lat, previous.lon, sample.lat, sample.lon))
-        }
-        track.add(TripPoint(sample.lat, sample.lon, speedKmh, sample.time, sample.accuracy, sample.altitude ?: 0.0))
 
-        // Sprünge über 200 m (GPS-Fehler) und unter 1 m (Rauschen) nicht zählen
-        lastSample?.let { last ->
-            val meters = distance(last.lat, last.lon, sample.lat, sample.lon)
-            if (meters in 1.0..200.0 && sample.accuracy < 20f && last.accuracy < 20f) distanceMeters += meters
+        // Im Stand entstehen keine neuen Punkte, der letzte bleibt aber für das Fahrtende gemerkt
+        val previousPoint = track.last
+        if (previousPoint == null || distance(previousPoint.lat, previousPoint.lon, current.lat, current.lon) >= MIN_POINT_DISTANCE_M) {
+            track.add(TripPoint(current.lat, current.lon, speedKmh, current.time, current.accuracy, current.altitude ?: 0.0))
         }
-        lastSample = sample
 
-        if (sample.time - lastEventTime > 4000 && speedKmh > 120) {
-            addEvent("SPEED", sample.time, speedKmh, sample, speedKmh)
+        maneuvers.update(current).forEach(::addManeuver)
+        if (speedKmh > 120 && current.time - lastSpeedEvent > SPEED_EVENT_INTERVAL_MS) {
+            events.add(TripEvent("SPEED", current.time, speedKmh, current.lat, current.lon, speedKmh))
+            lastSpeedEvent = current.time
         }
         return speedKmh
     }
 
-    /** Verarbeitet lineare Beschleunigung in m/s². */
-    fun onAcceleration(x: Float, y: Float, z: Float, now: Long) {
-        val sample = lastSample ?: return
-        val speedKmh = (sample.speedMs ?: 0.0) * 3.6
-        if (speedKmh < 10) return
+    private fun addSegment(from: GpsSample, to: GpsSample) {
+        val durationMs = to.time - from.time
+        val seconds = durationMs / 1000.0
+        val straight = distance(from.lat, from.lon, to.lat, to.lon)
+        val meters = when {
+            // Tempo mal Zeit ist genauer als der Abstand zweier wackelnder Positionen
+            seconds <= MAX_SPEED_GAP_S && from.speedMs != null && to.speedMs != null ->
+                (moving(from.speedMs) + moving(to.speedMs)) / 2 * seconds
+            // Lücke, zum Beispiel ein Tunnel: Luftlinie zählen, wenn sie größer als die Messfehler und fahrbar ist
+            straight > maxOf(from.accuracy, to.accuracy) && straight / seconds <= MAX_SPEED_MS -> straight
+            else -> 0.0
+        }
+        distanceMeters += meters
+        standstill.onSegment(durationMs, meters)
+    }
 
-        // Tiefpass gegen Rauschen
-        filteredX = SMOOTHING * filteredX + (1 - SMOOTHING) * x
-        filteredY = SMOOTHING * filteredY + (1 - SMOOTHING) * y
-        filteredZ = SMOOTHING * filteredZ + (1 - SMOOTHING) * z
+    private fun moving(speedMs: Double) = if (speedMs < PositionFilter.STANDING_MS) 0.0 else speedMs
 
-        val gForce = sqrt((filteredX * filteredX + filteredY * filteredY + filteredZ * filteredZ).toDouble()) / 9.81
-        if (gForce > maxG) maxG = gForce
-
-        val longitudinal = filteredY.toDouble()
-        val lateral = filteredX.toDouble()
-        // Höchstwerte laufend mitführen. Die Drossel darunter gilt nur für die Zahl der Ereignisse.
-        if (longitudinal > ACCEL_LIMIT && longitudinal > maxAccel) maxAccel = longitudinal
-        if (longitudinal < -ACCEL_LIMIT && -longitudinal > maxBrake) maxBrake = -longitudinal
-
-        if (now - lastEventTime < 2000) return
-        when {
-            longitudinal > ACCEL_LIMIT ->
-                addEvent(if (longitudinal > 3.5) "HARD_ACCEL" else "ACCEL", now, longitudinal, sample, speedKmh)
-            longitudinal < -ACCEL_LIMIT ->
-                addEvent(if (-longitudinal > 3.5) "HARD_BRAKE" else "BRAKE", now, -longitudinal, sample, speedKmh)
-            abs(lateral) > 1.5 ->
-                // Vorzeichen bleibt erhalten: negativ = links, positiv = rechts
-                addEvent(if (abs(lateral) > 3.2) "SHARP_CORNER" else "CORNER", now, lateral, sample, speedKmh)
+    private fun countSpeed(speedKmh: Double) {
+        if (speedKmh > maxSpeedKmh) maxSpeedKmh = speedKmh
+        speedSum += speedKmh
+        speedCount++
+        if (speedKmh > 2.0) {
+            movingSpeedSum += speedKmh
+            movingCount++
         }
     }
+
+    private fun addManeuver(m: ManeuverDetector.Maneuver) {
+        events.add(TripEvent(m.type, m.at.time, m.value, m.at.lat, m.at.lon, (m.at.speedMs ?: 0.0) * 3.6))
+    }
+
+    /**
+     * Verarbeitet den Beschleunigungssensor in m/s². [gravity] zeigt nach unten und nimmt Schlaglöcher heraus:
+     * Es zählt nur, was in der Ebene der Straße passiert, egal wie das Handy liegt.
+     */
+    fun onAcceleration(x: Float, y: Float, z: Float, gravity: FloatArray?) {
+        val speedKmh = (last?.speedMs ?: 0.0) * 3.6
+        var horizontalX = x
+        var horizontalY = y
+        var horizontalZ = z
+        if (gravity != null) {
+            val square = gravity[0] * gravity[0] + gravity[1] * gravity[1] + gravity[2] * gravity[2]
+            if (square > 1f) {
+                val along = (x * gravity[0] + y * gravity[1] + z * gravity[2]) / square
+                horizontalX -= along * gravity[0]
+                horizontalY -= along * gravity[1]
+                horizontalZ -= along * gravity[2]
+            }
+        }
+        filteredX = SMOOTHING * filteredX + (1 - SMOOTHING) * horizontalX
+        filteredY = SMOOTHING * filteredY + (1 - SMOOTHING) * horizontalY
+        filteredZ = SMOOTHING * filteredZ + (1 - SMOOTHING) * horizontalZ
+        currentG = sqrt((filteredX * filteredX + filteredY * filteredY + filteredZ * filteredZ).toDouble()) / 9.81
+        // Im Stand bewegt höchstens jemand das Handy
+        if (speedKmh >= 10 && currentG > maxG) maxG = currentG
+    }
+
+    fun live(): LiveTrip {
+        val current = last
+        return LiveTrip(
+            startTime = startTime,
+            isAuto = isAuto,
+            speedKmh = (current?.speedMs ?: 0.0) * 3.6,
+            distanceMeters = distanceMeters,
+            maxSpeedKmh = maxSpeedKmh,
+            movingAverageKmh = if (movingCount > 0) movingSpeedSum / movingCount else 0.0,
+            accuracyMeters = current?.accuracy,
+            altitude = current?.altitude,
+            bearingDeg = current?.bearingDeg,
+            gForce = currentG,
+            longitudinal = maneuvers.longitudinal,
+            lateral = maneuvers.lateral,
+            track = track.buffered()
+        )
+    }
+
+    /** Fahrtende beim Einparken statt nach der Wartezeit der Auto-Erkennung. */
+    fun finishWhenParked(now: Long): TripData = finish((lastMovingAt + PARKING_MS).coerceAtMost(now))
 
     fun finish(endTime: Long): TripData {
         val durationSec = ((endTime - startTime) / 1000).coerceAtLeast(0)
@@ -138,15 +203,15 @@ class TripRecorder(
             maxSpeedKmh = maxSpeedKmh,
             avgSpeedKmh = avgSpeed,
             maxG = maxG,
-            maxAccel = maxAccel,
-            maxBrake = maxBrake,
+            maxAccel = maneuvers.maxAccel,
+            maxBrake = maneuvers.maxBrake,
             pointCount = pointCount,
             isAuto = isAuto,
             points = track.points(),
             events = events.toList(),
             // Ohne GPS-Punkte ist keine Aussage über die Standzeit möglich
-            standingSec = track.last?.let { standstill.standingSecondsAt(endTime - it.time) },
-            stopCount = track.last?.let { standstill.stops }
+            standingSec = last?.let { standstill.standingSecondsAt(endTime - it.time) },
+            stopCount = last?.let { standstill.stops }
         ).withScores()
     }
 
@@ -155,6 +220,7 @@ class TripRecorder(
         put("recorder", JSONObject().apply {
             put("savedAt", now)
             put("stride", track.stride)
+            put("lastMovingAt", lastMovingAt)
             put("speedSum", speedSum)
             put("speedCount", speedCount)
             put("movingSpeedSum", movingSpeedSum)
@@ -162,21 +228,23 @@ class TripRecorder(
             put("standingMs", standstill.standingMs)
             put("openPhaseMs", standstill.openPhaseMs)
             put("stops", standstill.stops)
+            last?.let { put("lastFix", TripJson.pointsToJson(listOf(TripPoint(it.lat, it.lon, (it.speedMs ?: 0.0) * 3.6, it.time, it.accuracy, it.altitude ?: 0.0)))) }
         })
-    }
-
-    private fun addEvent(type: String, now: Long, value: Double, at: GpsSample, speedKmh: Double) {
-        events.add(TripEvent(type, now, value, at.lat, at.lon, speedKmh))
-        lastEventTime = now
     }
 
     /** Eine unterbrochene Fahrt und wann sie zuletzt gesichert wurde. */
     data class Restored(val recorder: TripRecorder, val savedAt: Long)
 
     companion object {
-        private const val WARMUP_POINTS = 3
-        private const val ACCEL_LIMIT = 1.8
-        private const val SMOOTHING = 0.8f
+        const val MAX_ACCURACY_M = 50f
+        private const val START_ACCURACY_M = 20f
+        private const val WAIT_FOR_GOOD_FIX_MS = 30_000L
+        private const val MAX_SPEED_MS = 83.0
+        private const val MAX_SPEED_GAP_S = 5.0
+        private const val MIN_POINT_DISTANCE_M = 2.0
+        private const val SPEED_EVENT_INTERVAL_MS = 4_000L
+        private const val PARKING_MS = 5_000L
+        private const val SMOOTHING = 0.85f
 
         @Throws(JSONException::class)
         fun fromJson(json: JSONObject, distance: DistanceFunction = ::haversineMeters): Restored {
@@ -186,16 +254,20 @@ class TripRecorder(
                 distanceMeters = trip.distanceMeters
                 maxSpeedKmh = trip.maxSpeedKmh
                 maxG = trip.maxG
-                maxAccel = trip.maxAccel
-                maxBrake = trip.maxBrake
+                maneuvers.maxAccel = trip.maxAccel
+                maneuvers.maxBrake = trip.maxBrake
                 pointCount = trip.pointCount
                 events.addAll(trip.events)
-                lastEventTime = trip.events.lastOrNull()?.time ?: 0L
+                lastSpeedEvent = trip.events.lastOrNull { it.type == "SPEED" }?.time ?: 0L
                 speedSum = state.optDouble("speedSum", 0.0)
                 speedCount = state.optInt("speedCount")
                 movingSpeedSum = state.optDouble("movingSpeedSum", 0.0)
                 movingCount = state.optInt("movingCount")
+                lastMovingAt = state.optLong("lastMovingAt", trip.startTime)
                 track.restore(trip.points, state.optLong("stride", 1))
+                // Ohne Tempo: Über die Unterbrechung hinweg zählt die Luftlinie
+                last = (state.optJSONArray("lastFix")?.let(TripJson::pointsFromJson)?.firstOrNull() ?: trip.points.lastOrNull())
+                    ?.let { GpsSample(it.lat, it.lon, it.accuracy, null, null, it.time) }
                 standstill = StandstillTracker(state.optLong("standingMs"), state.optInt("stops"), state.optLong("openPhaseMs"))
             }
             return Restored(recorder, state.getLong("savedAt"))

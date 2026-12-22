@@ -12,7 +12,6 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
-import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -20,6 +19,8 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.io.IOException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -32,6 +33,9 @@ class TripService : Service(), SensorEventListener, LocationListener {
         const val ACTION_START_AUTO = "START_AUTO"
         const val ACTION_RESUME = "RESUME"
         const val ACTION_STOP = "STOP"
+
+        /** Auto-Erkennung: Das Auto steht seit 2 Minuten, die Fahrt endete also schon vorher. */
+        const val ACTION_STOP_PARKED = "STOP_PARKED"
         private const val TAG = "TripService"
         private const val NOTIFICATION_ID = 1
         private const val ERROR_NOTIFICATION_ID = 3
@@ -44,9 +48,19 @@ class TripService : Service(), SensorEventListener, LocationListener {
         @Volatile
         var isAutoStarted = false
             private set
+
+        private val liveTrip = MutableStateFlow<LiveTrip?>(null)
+
+        /** Laufende Fahrt für das Cockpit, null wenn keine läuft. */
+        val live: StateFlow<LiveTrip?> = liveTrip
+
+        @androidx.annotation.VisibleForTesting
+        fun showForTest(trip: LiveTrip?) {
+            liveTrip.value = trip
+        }
     }
 
-    private lateinit var locationManager: LocationManager
+    private lateinit var locations: LocationSource
     private lateinit var sensorManager: SensorManager
     private lateinit var activeTrip: ActiveTripStore
     private var recorder: TripRecorder? = null
@@ -65,7 +79,7 @@ class TripService : Service(), SensorEventListener, LocationListener {
 
     override fun onCreate() {
         super.onCreate()
-        locationManager = getSystemService(LocationManager::class.java)
+        locations = LocationSource(this, this)
         sensorManager = getSystemService(SensorManager::class.java)
         activeTrip = ActiveTripStore.get(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -77,7 +91,8 @@ class TripService : Service(), SensorEventListener, LocationListener {
         when (intent?.action) {
             ACTION_START -> startTrip(auto = false)
             ACTION_START_AUTO -> startTrip(auto = true)
-            ACTION_STOP -> stopTrip()
+            ACTION_STOP -> stopTrip(parked = false)
+            ACTION_STOP_PARKED -> stopTrip(parked = true)
             ACTION_RESUME -> resumeTrip(startedAsForeground = true)
             // Ohne Intent hat Android den Dienst nach einem Abbruch selbst neu gestartet
             null -> resumeTrip(startedAsForeground = false)
@@ -119,8 +134,7 @@ class TripService : Service(), SensorEventListener, LocationListener {
         saveTick.run()
 
         try {
-            // Nur GPS für genaue Daten
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 2f, this)
+            locations.start(intervalMs = 1000)
         } catch (e: SecurityException) {
             Log.e(TAG, "Standort nicht freigegeben", e)
             showError("Keine GPS-Daten: Standortfreigabe fehlt")
@@ -128,12 +142,13 @@ class TripService : Service(), SensorEventListener, LocationListener {
             Log.e(TAG, "Gerät hat kein GPS", e)
             showError("Keine GPS-Daten: Gerät hat kein GPS")
         }
-        sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)?.let {
-            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        for (type in listOf(Sensor.TYPE_GRAVITY, Sensor.TYPE_LINEAR_ACCELERATION)) {
+            sensorManager.getDefaultSensor(type)?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         }
+        liveTrip.value = newRecorder.live()
     }
 
-    private fun stopTrip() {
+    private fun stopTrip(parked: Boolean) {
         val current = recorder
         if (current == null) {
             finishInterrupted()
@@ -141,7 +156,8 @@ class TripService : Service(), SensorEventListener, LocationListener {
             return
         }
         stopSensors()
-        val trip = current.finish(System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        val trip = if (parked) current.finishWhenParked(now) else current.finish(now)
         try {
             writer.submit {
                 TripStorage.get(this).saveTrip(trip)
@@ -191,7 +207,7 @@ class TripService : Service(), SensorEventListener, LocationListener {
 
     private fun stopSensors() {
         handler.removeCallbacks(saveTick)
-        locationManager.removeUpdates(this)
+        locations.stop()
         sensorManager.unregisterListener(this)
     }
 
@@ -199,6 +215,7 @@ class TripService : Service(), SensorEventListener, LocationListener {
         recorder = null
         isRunning = false
         isAutoStarted = false
+        liveTrip.value = null
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -211,6 +228,7 @@ class TripService : Service(), SensorEventListener, LocationListener {
             recorder = null
             isRunning = false
             isAutoStarted = false
+            liveTrip.value = null
         }
         writer.shutdown()
         super.onDestroy()
@@ -218,17 +236,8 @@ class TripService : Service(), SensorEventListener, LocationListener {
 
     override fun onLocationChanged(location: Location) {
         val current = recorder ?: return
-        val now = System.currentTimeMillis()
-        val speedKmh = current.onLocation(
-            GpsSample(
-                lat = location.latitude,
-                lon = location.longitude,
-                accuracy = location.accuracy,
-                speedMs = if (location.hasSpeed()) location.speed.toDouble() else null,
-                altitude = if (location.hasAltitude()) location.altitude else null,
-                time = now
-            )
-        )
+        val speedKmh = current.onLocation(LocationSource.sample(location))
+        liveTrip.value = current.live().let { if (speedKmh == null) it.copy(accuracyMeters = location.accuracy) else it }
         if (speedKmh != null) {
             notify(NOTIFICATION_ID, "${String.format("%.0f km/h", speedKmh)} - ${String.format("%.1f km", current.distanceMeters / 1000)}")
         }
@@ -242,9 +251,13 @@ class TripService : Service(), SensorEventListener, LocationListener {
     @Deprecated("Wird nur bis Android 9 aufgerufen")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
+    private var gravity: FloatArray? = null
+
     override fun onSensorChanged(event: SensorEvent) {
-        if (event.sensor.type != Sensor.TYPE_LINEAR_ACCELERATION) return
-        recorder?.onAcceleration(event.values[0], event.values[1], event.values[2], System.currentTimeMillis())
+        when (event.sensor.type) {
+            Sensor.TYPE_GRAVITY -> gravity = event.values.clone()
+            Sensor.TYPE_LINEAR_ACCELERATION -> recorder?.onAcceleration(event.values[0], event.values[1], event.values[2], gravity)
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -259,9 +272,10 @@ class TripService : Service(), SensorEventListener, LocationListener {
         NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("Fahrten Tracker")
             .setContentText(content)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(R.drawable.ic_nav_drive)
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
+            .setContentIntent(MainActivity.openIntent(this, MainActivity.TAB_DRIVE))
             .build()
 
     override fun onBind(intent: Intent?): IBinder? = null

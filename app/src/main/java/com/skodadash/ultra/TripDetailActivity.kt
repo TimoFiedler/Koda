@@ -2,303 +2,278 @@ package com.skodadash.ultra
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.skodadash.ultra.databinding.ActivityTripDetailBinding
-import org.osmdroid.config.Configuration
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.overlay.Marker
-import org.osmdroid.views.overlay.Polyline
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class TripDetailActivity : AppCompatActivity() {
 
-    private companion object {
-        const val TAG = "TripDetailActivity"
+    companion object {
+        const val EXTRA_ID = "trip_id"
+        private const val TAG = "TripDetailActivity"
 
-        /** So viele Schritte zeigt der Replay höchstens, damit er bei langen Fahrten nicht ewig dauert. */
-        const val REPLAY_STEPS = 500
+        /** So viele Schritte zeigt das Abspielen höchstens, damit es bei langen Fahrten nicht ewig dauert. */
+        private const val REPLAY_STEPS = 300
+        private const val REPLAY_STEP_MS = 60L
     }
 
-    private lateinit var binding: ActivityTripDetailBinding
-    private var isSatellite = true
-    private var replayJob: Thread? = null
+    private lateinit var ui: ActivityTripDetailBinding
+    private lateinit var map: TripMap
+    private lateinit var trip: TripData
+    private var replay: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Accent.applyTo(this)
+        TripMap.configure(this)
         super.onCreate(savedInstanceState)
-        Configuration.getInstance().userAgentValue = packageName
-        Configuration.getInstance().osmdroidBasePath = getExternalFilesDir(null)
-        Configuration.getInstance().osmdroidTileCache = cacheDir
+        ui = ActivityTripDetailBinding.inflate(layoutInflater)
+        setContentView(ui.root)
+        map = TripMap(ui.map)
+        ui.back.setOnClickListener { finish() }
 
-        binding = ActivityTripDetailBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-
-        // Force black background always for dark reference
-        binding.root.setBackgroundColor(Color.parseColor("#FF000000"))
-
-        val tripId = intent.getLongExtra("trip_id", -1)
-        if (tripId == -1L) { finish(); return }
-        val trip = TripStorage.get(this@TripDetailActivity).getTripById(tripId)
-        if (trip == null) { finish(); return }
-
-        // If trip has 0 distance but has points, recalculate
-        var effectiveTrip = if (trip.distanceMeters < 5 && trip.points.size > 1) {
-            trip.copy(distanceMeters = trip.points.zipWithNext { a, b -> ActiveTripStore.androidDistance(a.lat, a.lon, b.lat, b.lon) }.sum())
-        } else trip
-
-        val suggestedName = if (effectiveTrip.customName.isNotEmpty()) effectiveTrip.customName else StatsHelper.suggestTripName(effectiveTrip)
-        binding.tvDetailTitle.text = suggestedName
-        binding.tvDetailSubtitle.text = "${String.format("%.1f km", effectiveTrip.distanceMeters/1000)} - ${effectiveTrip.durationSec/60} Min ${effectiveTrip.durationSec%60} Sek"
-        binding.tvDetailLevel.text = effectiveTrip.getLevel().uppercase()
-
-        binding.tvDetailStats.text = """
-${String.format("%.2f km", effectiveTrip.distanceMeters/1000)}
-${effectiveTrip.durationSec/60} Min ${effectiveTrip.durationSec%60} Sek
-Max ${effectiveTrip.maxSpeedKmh.toInt()} km/h
-Ø ${effectiveTrip.avgSpeedKmh.toInt()} km/h
-${effectiveTrip.pointCount} Punkte
-        """.trimIndent()
-
-        binding.tvDetailScores.text = """
-${effectiveTrip.score} Punkte
-${effectiveTrip.getDrivingStyle()}
-${String.format("%.2f G", effectiveTrip.maxG)} max
-${String.format("%.1f", effectiveTrip.maxAccel)} m/s² Acc
-${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
-        """.trimIndent()
-
-        val engine = kotlinx.coroutines.runBlocking { SettingsRepository(this@TripDetailActivity).getEngineType() }
-        val cost = CostCalculator.calculate(effectiveTrip, engine)
-        binding.tvCostDetail.text = "${String.format("%.2f €", cost.costEuro)} - ${cost.efficiency}\n${if (cost.fuelLiters>0) "${String.format("%.2f L", cost.fuelLiters)}" else "${String.format("%.1f kWh", cost.kwh)}"} - ${String.format("%.1f kg CO2", cost.co2Kg)}"
-        binding.tvBehavior.text = StatsHelper.getDrivingBehavior(effectiveTrip).entries.joinToString("\n") { "${it.key}: ${it.value}" }
-
-        binding.etCustomName.setText(effectiveTrip.customName)
-        binding.etNotes.setText(effectiveTrip.notes)
-
-        binding.tvDetailEvents.text = if (effectiveTrip.events.isEmpty()) "Keine Events - sanfte Fahrt" else {
-            effectiveTrip.events.groupBy { it.type }.entries.joinToString("\n") { (t, l) ->
-                val n = when(t) {
-                    "BRAKE" -> "Bremsen"; "HARD_BRAKE" -> "Stark Bremsen"
-                    "ACCEL" -> "Gas"; "HARD_ACCEL" -> "Stark Gas"
-                    "CORNER" -> "Kurve"; "SHARP_CORNER" -> "Scharfe Kurve"
-                    "SPEED" -> "Schnell"; else -> t
-                }
-                "$n: ${l.size}x - max ${String.format("%.1f", l.maxOfOrNull { abs(it.value) } ?: 0.0)}"
-            }
-        }
-
-        setupMap(effectiveTrip)
-
-        binding.btnToggleMap.setOnClickListener {
-            isSatellite = !isSatellite
-            setupMap(effectiveTrip)
-            binding.btnToggleMap.text = if (isSatellite) "Satellit" else "Karte"
-        }
-
-        binding.btnReplay.setOnClickListener {
-            if (replayJob?.isAlive == true) {
-                replayJob?.interrupt()
-                binding.btnReplay.text = "Replay"
-                binding.tvReplayInfo.visibility = android.view.View.GONE
-            } else if (effectiveTrip.points.size >= 2) {
-                binding.btnReplay.text = "Stop"
-                binding.tvReplayInfo.visibility = android.view.View.VISIBLE
-                startReplay(effectiveTrip)
-            }
-        }
-
-        binding.btnSaveNote.setOnClickListener {
-            val customName = binding.etCustomName.text.toString().trim()
-            val notes = binding.etNotes.text.toString().trim()
-            val saved = try {
-                TripStorage.get(this@TripDetailActivity).updateDetails(effectiveTrip.id, customName, notes)
+        lifecycleScope.launch {
+            val id = intent.getLongExtra(EXTRA_ID, -1)
+            val loaded = try {
+                val storage = TripStorage.get(this@TripDetailActivity)
+                withContext(Dispatchers.IO) { storage.getTripById(id) }
             } catch (e: IOException) {
-                Log.e(TAG, "Notiz nicht gespeichert", e)
-                false
+                Log.e(TAG, "Fahrt nicht lesbar", e)
+                null
             }
-            Toast.makeText(this@TripDetailActivity, if (saved) "Gespeichert" else "Speichern fehlgeschlagen", Toast.LENGTH_SHORT).show()
-            if (saved) {
-                effectiveTrip = effectiveTrip.copy(customName = customName, notes = notes)
-                binding.tvDetailTitle.text = customName.ifEmpty { StatsHelper.suggestTripName(effectiveTrip) }
+            if (loaded == null) {
+                toast("Diese Fahrt gibt es nicht mehr")
+                finish()
+                return@launch
             }
+            trip = loaded
+            showMap()
+            showValues()
+            showChart()
+            listen()
         }
+    }
 
-        binding.btnOpenMaps.setOnClickListener {
-            if (effectiveTrip.points.isNotEmpty()) {
-                val start = effectiveTrip.points.first()
-                val end = effectiveTrip.points.last()
-                val uri = Uri.parse("https://www.google.com/maps/dir/${start.lat},${start.lon}/${end.lat},${end.lon}/")
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, uri))
-                } catch (e: ActivityNotFoundException) {
-                    Log.w(TAG, "Keine App für Karten", e)
-                    Toast.makeText(this@TripDetailActivity, "Keine Karten-App gefunden", Toast.LENGTH_SHORT).show()
+    private fun showMap() {
+        map.showRoute(trip.points)
+        trip.events.filter { it.type.startsWith("HARD") || it.type.startsWith("SHARP") }.forEach { event ->
+            map.addMarker(event.lat, event.lon, R.drawable.marker_event) { showInfo("${eventName(event.type)}: ${TripFormat.decimal(abs(event.value))} m/s² bei ${event.speedKmh.toInt()} km/h") }
+        }
+        trip.points.firstOrNull()?.let { map.addMarker(it.lat, it.lon, R.drawable.marker_start) { showInfo("Start ${TripFormat.clock(trip.startTime)}") } }
+        trip.points.lastOrNull()?.let { map.addMarker(it.lat, it.lon, R.drawable.marker_end) { showInfo("Ziel ${TripFormat.clock(it.time)}") } }
+        map.fit(trip.points)
+        if (trip.points.isEmpty()) showInfo("Zu dieser Fahrt gibt es keine Route")
+
+        ui.legend.isVisible = trip.points.size > 1
+        SpeedColor.STEPS.forEach { step ->
+            ui.legend.addView(TextView(this).apply {
+                text = step.label
+                textSize = 11f
+                setTextColor(step.color)
+                setPadding(dp(4f).toInt(), 0, dp(4f).toInt(), 0)
+            })
+        }
+        ui.mapStyle.setOnClickListener {
+            map.style = MapStyle.entries[(map.style.ordinal + 1) % MapStyle.entries.size]
+            ui.attribution.text = if (map.style == MapStyle.SATELLITE) "© Esri" else "© OpenStreetMap"
+        }
+    }
+
+    private fun showInfo(text: String?) {
+        ui.mapInfo.isVisible = text != null
+        ui.mapInfo.text = text
+    }
+
+    private fun showTitle() {
+        ui.title.text = trip.customName.ifEmpty { StatsHelper.suggestTripName(trip) }
+        ui.subtitle.text = listOfNotNull(
+            TripFormat.date(trip.startTime),
+            TripFormat.clock(trip.startTime) + trip.endTime?.let { " – ${TripFormat.clock(it)}" }.orEmpty(),
+            if (trip.isAuto) "automatisch" else "manuell"
+        ).joinToString(" · ")
+    }
+
+    private suspend fun showValues() {
+        showTitle()
+        ui.distance.value = TripFormat.distance(trip.distanceMeters)
+        ui.duration.value = TripFormat.duration(trip.durationSec)
+        ui.average.value = "${trip.avgSpeedKmh.roundToInt()} km/h"
+        ui.max.value = "${trip.maxSpeedKmh.roundToInt()} km/h"
+        ui.standing.value = trip.standingSec?.let(TripFormat::duration) ?: VehicleText.UNKNOWN
+        ui.ascent.value = Elevation.ascent(trip.points)?.let { "${it.roundToInt()} m" } ?: VehicleText.UNKNOWN
+
+        val settings = SettingsRepository(applicationContext)
+        val engine = settings.getEngineType()
+        val cost = CostCalculator.calculate(trip, engine, settings.getCosts())
+        ui.cost.value = TripFormat.euro(cost.costEuro)
+        ui.consumption.value = listOfNotNull(
+            "${TripFormat.decimal(cost.fuelLiters, 2)} L".takeIf { engine != EngineType.ELECTRIC },
+            "${TripFormat.decimal(cost.kwh)} kWh".takeIf { engine != EngineType.COMBUSTION }
+        ).joinToString(" + ")
+        ui.co2.value = "${TripFormat.decimal(cost.co2Kg)} kg"
+        ui.efficiency.value = cost.efficiency
+
+        ui.score.value = "${trip.score}"
+        ui.style.value = trip.getDrivingStyle()
+        ui.maxBrake.value = "${TripFormat.decimal(trip.maxBrake)} m/s²"
+        ui.maxAccel.value = "${TripFormat.decimal(trip.maxAccel)} m/s²"
+        ui.behavior.text = StatsHelper.getDrivingBehavior(trip).entries.joinToString("\n") { "${it.key}: ${it.value}" }
+
+        ui.name.setText(trip.customName)
+        ui.notes.setText(trip.notes)
+        when (trip.category) {
+            TripCategory.PRIVATE -> ui.categories.check(R.id.categoryPrivate)
+            TripCategory.COMMUTE -> ui.categories.check(R.id.categoryCommute)
+            TripCategory.BUSINESS -> ui.categories.check(R.id.categoryBusiness)
+            TripCategory.NONE -> ui.categories.clearCheck()
+        }
+    }
+
+    private fun showChart() {
+        ui.chartCard.isVisible = trip.points.size > 1
+        ui.chart.show(trip.points)
+        ui.chart.onSelect = { point ->
+            replay?.cancel()
+            showPoint(point)
+        }
+        ui.replay.setOnClickListener { if (replay?.isActive == true) replay?.cancel() else startReplay() }
+    }
+
+    private fun showPoint(point: TripPoint?) {
+        if (point == null) {
+            map.hidePosition()
+            ui.chartInfo.text = "Mit dem Finger über die Kurve fahren"
+            return
+        }
+        map.showPosition(point.lat, point.lon, follow = false)
+        ui.chartInfo.text = listOfNotNull(
+            TripFormat.clock(point.time),
+            "${point.speedKmh.roundToInt()} km/h",
+            "${point.altitude.roundToInt()} m Höhe".takeIf { point.altitude != 0.0 }
+        ).joinToString(" · ")
+    }
+
+    private fun startReplay() {
+        val indices = TrackThinner.thin(trip.points.indices.toList(), REPLAY_STEPS)
+        ui.replay.text = "Stopp"
+        ui.replay.setIconResource(R.drawable.ic_stop)
+        replay = lifecycleScope.launch {
+            try {
+                for (index in indices) {
+                    ui.chart.select(index)
+                    showPoint(trip.points[index])
+                    delay(REPLAY_STEP_MS)
                 }
+            } finally {
+                ui.chart.select(-1)
+                showPoint(null)
+                ui.replay.text = "Abspielen"
+                ui.replay.setIconResource(R.drawable.ic_play)
             }
         }
+    }
 
-        binding.btnShareTrip.setOnClickListener {
-            val shareText = "${binding.tvDetailTitle.text} - ${String.format("%.1f km", effectiveTrip.distanceMeters/1000)} - ${effectiveTrip.score} Pkt - ${effectiveTrip.durationSec/60} Min"
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).also { it.type = "text/plain"; it.putExtra(Intent.EXTRA_TEXT, shareText) }, "Teilen"))
+    private fun listen() {
+        ui.categories.setOnCheckedStateChangeListener { _, checked ->
+            val category = when (checked.firstOrNull()) {
+                R.id.categoryPrivate -> TripCategory.PRIVATE
+                R.id.categoryCommute -> TripCategory.COMMUTE
+                R.id.categoryBusiness -> TripCategory.BUSINESS
+                else -> TripCategory.NONE
+            }
+            change { it.copy(category = category) }
         }
-
-        binding.btnExportGpx.setOnClickListener {
-            val file = GpxExporter.exportTrip(this@TripDetailActivity, effectiveTrip)
-            val shared = file != null && GpxExporter.shareGpx(this@TripDetailActivity, file)
-            if (!shared) Toast.makeText(this@TripDetailActivity, "Fehler", Toast.LENGTH_SHORT).show()
+        ui.save.setOnClickListener {
+            val name = ui.name.text.toString().trim()
+            val notes = ui.notes.text.toString().trim()
+            if (change { it.copy(customName = name, notes = notes) }) toast("Gespeichert")
+            showTitle()
         }
-
-        binding.btnDeleteTrip.setOnClickListener {
-            AlertDialog.Builder(this@TripDetailActivity)
+        ui.openMaps.isEnabled = trip.points.isNotEmpty()
+        ui.openMaps.setOnClickListener {
+            val start = trip.points.first()
+            val end = trip.points.last()
+            val uri = String.format(Locale.US, "https://www.google.com/maps/dir/%.6f,%.6f/%.6f,%.6f/", start.lat, start.lon, end.lat, end.lon)
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+            } catch (e: ActivityNotFoundException) {
+                Log.w(TAG, "Keine App für Karten", e)
+                toast("Keine Karten-App gefunden")
+            }
+        }
+        ui.exportGpx.setOnClickListener {
+            val name = "Fahrt_${SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.GERMANY).format(Date(trip.startTime))}.gpx"
+            if (!FileSharing.share(this, name, "application/gpx+xml", GpxWriter.write(trip), "GPX teilen")) toast("Teilen nicht möglich")
+        }
+        ui.share.setOnClickListener {
+            val text = "${ui.title.text}: ${TripFormat.distance(trip.distanceMeters)} in ${TripFormat.duration(trip.durationSec)}, " +
+                "Schnitt ${trip.avgSpeedKmh.roundToInt()} km/h, ${trip.score} Punkte"
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Teilen"))
+        }
+        ui.delete.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
                 .setTitle("Fahrt löschen")
                 .setMessage("Diese Fahrt wird endgültig gelöscht.")
                 .setPositiveButton("Löschen") { _, _ ->
-                    TripStorage.get(this@TripDetailActivity).deleteTrip(effectiveTrip.id)
-                    Toast.makeText(this@TripDetailActivity, "Gelöscht", Toast.LENGTH_SHORT).show()
+                    TripStorage.get(this).deleteTrip(trip.id)
                     finish()
                 }
                 .setNegativeButton("Abbrechen", null)
                 .show()
         }
-
-        binding.btnClose.setOnClickListener { finish() }
-
-        val accent = Color.parseColor("#FF6ECFC3")
-        binding.btnClose.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
-        binding.btnSaveNote.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
-        binding.btnReplay.backgroundTintList = android.content.res.ColorStateList.valueOf(accent)
     }
 
-    private fun setupMap(trip: TripData) {
-        val map = binding.mapSatellite
-        map.setMultiTouchControls(true)
-        map.setUseDataConnection(true)
-
-        val tileSource = if (isSatellite) EsriTileSource() else OsmTileSource()
-        map.setTileSource(tileSource)
-        map.overlays.clear()
-
-        if (trip.points.isEmpty()) {
-            binding.tvSelectedEvent.text = "Keine Punkte"
-            return
+    private fun change(edit: (TripData) -> TripData): Boolean {
+        val saved = try {
+            TripStorage.get(this).update(trip.id, edit)
+        } catch (e: IOException) {
+            Log.e(TAG, "Änderung nicht gespeichert", e)
+            false
         }
-
-        val geoPoints = trip.points.map { GeoPoint(it.lat, it.lon) }
-
-        val polyline = Polyline().also {
-            it.setPoints(geoPoints)
-            it.outlinePaint.color = Color.parseColor("#FF6ECFC3")
-            it.outlinePaint.strokeWidth = 10f
-        }
-        map.overlays.add(polyline)
-
-        Marker(map).also {
-            it.position = geoPoints.first()
-            it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            it.icon = getDrawable(android.R.drawable.presence_online)?.mutate()?.also { d -> d.setTint(Color.parseColor("#FF30D158")) }
-            it.title = "Start"
-            map.overlays.add(it)
-        }
-
-        if (geoPoints.size > 1) {
-            Marker(map).also {
-                it.position = geoPoints.last()
-                it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                it.icon = getDrawable(android.R.drawable.presence_busy)?.mutate()?.also { d -> d.setTint(Color.parseColor("#FFFF3B30")) }
-                it.title = "Ziel"
-                map.overlays.add(it)
-            }
-        }
-
-        trip.events.forEach { ev ->
-            Marker(map).also {
-                it.position = GeoPoint(ev.lat, ev.lon)
-                it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                val color = when(ev.type) {
-                    "BRAKE" -> "#FFFF9F0A"; "HARD_BRAKE" -> "#FFFF3B30"
-                    "ACCEL" -> "#FF30D158"; "HARD_ACCEL" -> "#FF1B7A3A"
-                    "CORNER" -> "#FF5856D6"; "SHARP_CORNER" -> "#FFAF52DE"
-                    "SPEED" -> "#FF6ECFC3"; else -> "#FFFFFFFF"
-                }
-                it.icon = getDrawable(android.R.drawable.presence_invisible)?.mutate()?.also { d -> d.setTint(Color.parseColor(color)) }
-                it.title = "${ev.type} ${String.format("%.1f", ev.value)}"
-                it.snippet = "${ev.speedKmh.toInt()} km/h"
-                it.setOnMarkerClickListener { _, _ ->
-                    binding.tvSelectedEvent.text = "${ev.type} - ${String.format("%.1f", ev.value)} m/s² - ${ev.speedKmh.toInt()} km/h"
-                    true
-                }
-                map.overlays.add(it)
-            }
-        }
-
-        val minLat = trip.points.minOf { it.lat }
-        val maxLat = trip.points.maxOf { it.lat }
-        val minLon = trip.points.minOf { it.lon }
-        val maxLon = trip.points.maxOf { it.lon }
-        val center = GeoPoint((minLat+maxLat)/2, (minLon+maxLon)/2)
-        map.controller.setCenter(center)
-        val latDiff = maxLat - minLat
-        val lonDiff = maxLon - minLon
-        val maxDiff = maxOf(latDiff, lonDiff)
-        val zoom = when {
-            maxDiff < 0.001 -> 18.0
-            maxDiff < 0.005 -> 16.0
-            maxDiff < 0.02 -> 14.0
-            maxDiff < 0.05 -> 13.0
-            maxDiff < 0.1 -> 12.0
-            maxDiff < 0.5 -> 10.0
-            else -> 8.0
-        }
-        map.controller.setZoom(zoom)
-        map.invalidate()
+        if (saved) trip = edit(trip) else toast("Speichern fehlgeschlagen")
+        return saved
     }
 
-    private fun startReplay(trip: TripData) {
-        if (trip.points.size < 2) return
-        val map = binding.mapSatellite
-        val points = TrackThinner.thin(trip.points, REPLAY_STEPS)
-        replayJob = Thread {
-            for (i in points.indices) {
-                if (Thread.interrupted()) break
-                val pt = points[i]
-                runOnUiThread {
-                    binding.tvReplayInfo.text = "${i+1}/${points.size} - ${pt.speedKmh.toInt()} km/h - ${String.format("%.1f", pt.lat)} ${String.format("%.1f", pt.lon)}"
-                    map.controller.animateTo(GeoPoint(pt.lat, pt.lon))
-                    map.overlays.removeIf { it is Marker && it.title == "REPLAY" }
-                    Marker(map).also {
-                        it.position = GeoPoint(pt.lat, pt.lon)
-                        it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        it.icon = getDrawable(android.R.drawable.presence_online)?.mutate()?.also { d -> d.setTint(Color.parseColor("#FFFFCC02")) }
-                        it.title = "REPLAY"
-                        map.overlays.add(it)
-                    }
-                    map.invalidate()
-                }
-                try { Thread.sleep(100) } catch (_: InterruptedException) { break } // Stop gedrückt
-            }
-            runOnUiThread {
-                binding.btnReplay.text = "Replay"
-                binding.tvReplayInfo.visibility = android.view.View.GONE
-                map.overlays.removeIf { it is Marker && it.title == "REPLAY" }
-                map.invalidate()
-            }
-        }.also { it.start() }
+    private fun eventName(type: String) = when (type) {
+        "HARD_BRAKE" -> "Starke Bremsung"
+        "HARD_ACCEL" -> "Starkes Beschleunigen"
+        "SHARP_CORNER" -> "Schnelle Kurve"
+        else -> type
     }
+
+    private fun dp(value: Float) = ui.root.dp(value)
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     override fun onResume() {
         super.onResume()
-        binding.mapSatellite.onResume()
+        ui.map.onResume()
     }
 
     override fun onPause() {
+        replay?.cancel()
+        ui.map.onPause()
         super.onPause()
-        binding.mapSatellite.onPause()
-        replayJob?.interrupt()
+    }
+
+    override fun onDestroy() {
+        ui.map.onDetach()
+        super.onDestroy()
     }
 }

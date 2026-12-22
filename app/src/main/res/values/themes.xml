@@ -1,41 +1,125 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Dark Reference Theme - from screenshots -->
-    <style name="Theme.SkodaDash" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/accent_teal</item>
-        <item name="colorPrimaryVariant">@color/accent_teal_dark</item>
-        <item name="colorOnPrimary">@color/black</item>
-        <item name="colorSecondary">@color/card_dark</item>
-        <item name="colorSecondaryVariant">@color/card_dark3</item>
-        <item name="colorOnSecondary">@color/white</item>
-        <item name="android:colorBackground">@color/background_dark</item>
-        <item name="colorOnBackground">@color/white</item>
-        <item name="colorSurface">@color/card_dark</item>
-        <item name="colorOnSurface">@color/white</item>
-        <item name="colorSurfaceVariant">@color/card_dark3</item>
-        <item name="colorOnSurfaceVariant">@color/text_gray</item>
-        <item name="colorOutline">@color/card_border_dark</item>
-        <item name="android:statusBarColor">@color/background_dark</item>
-        <item name="android:navigationBarColor">@color/background_dark</item>
+    <style name="Theme.SkodaDash" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/accent_green</item>
+        <item name="colorOnPrimary">@color/on_accent</item>
+        <item name="colorPrimaryContainer">@color/surface_high</item>
+        <item name="colorOnPrimaryContainer">@color/text</item>
+        <item name="colorSecondary">@color/text_muted</item>
+        <item name="colorSecondaryContainer">@color/surface_high</item>
+        <item name="colorOnSecondaryContainer">@color/text</item>
+        <item name="android:colorBackground">@color/background</item>
+        <item name="colorOnBackground">@color/text</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/text</item>
+        <item name="colorSurfaceVariant">@color/surface_high</item>
+        <item name="colorOnSurfaceVariant">@color/text_muted</item>
+        <item name="colorSurfaceContainer">@color/surface</item>
+        <item name="colorSurfaceContainerHigh">@color/surface_high</item>
+        <item name="colorSurfaceContainerHighest">@color/surface_high</item>
+        <item name="colorOutline">@color/outline</item>
+        <item name="colorOutlineVariant">@color/outline</item>
+        <item name="colorError">@color/danger</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/surface</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="materialCardViewStyle">@style/Widget.App.Card</item>
+        <item name="materialSwitchStyle">@style/Widget.App.Switch</item>
+        <item name="chipStyle">@style/Widget.App.Chip</item>
     </style>
 
-    <style name="Theme.SkodaDash.WidgetConfig" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/accent_teal</item>
-        <item name="android:colorBackground">@color/background_dark</item>
-        <item name="colorSurface">@color/card_dark</item>
-        <item name="android:windowLightStatusBar">false</item>
+    <style name="Theme.SkodaDash.WidgetConfig" />
+
+    <!-- Akzentfarben, werden vor dem Aufbau der Ansicht über das Theme gelegt -->
+    <style name="Accent.Green" parent=""><item name="colorPrimary">@color/accent_green</item></style>
+    <style name="Accent.Teal" parent=""><item name="colorPrimary">@color/accent_teal</item></style>
+    <style name="Accent.Blue" parent=""><item name="colorPrimary">@color/accent_blue</item></style>
+    <style name="Accent.Orange" parent=""><item name="colorPrimary">@color/accent_orange</item></style>
+    <style name="Accent.Violet" parent=""><item name="colorPrimary">@color/accent_violet</item></style>
+
+    <style name="Widget.App.Card" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">@color/surface</item>
+        <item name="cardCornerRadius">20dp</item>
+        <item name="cardElevation">0dp</item>
+        <item name="strokeWidth">0dp</item>
     </style>
 
-    <style name="TextAppearance.SkodaDash.Title" parent="TextAppearance.Material3.TitleLarge">
-        <item name="android:textColor">@color/white</item>
-        <item name="android:fontFamily">sans-serif-black</item>
+    <style name="Widget.App.Chip" parent="Widget.Material3.Chip.Filter">
+        <item name="chipBackgroundColor">@color/chip_background</item>
+        <item name="chipStrokeWidth">0dp</item>
+        <item name="android:textColor">@color/chip_text</item>
+        <item name="checkedIconVisible">false</item>
+        <item name="chipCornerRadius">12dp</item>
+        <item name="chipMinHeight">36dp</item>
+    </style>
+
+    <style name="Widget.App.Switch" parent="Widget.Material3.CompoundButton.MaterialSwitch">
+        <item name="thumbTint">@color/switch_thumb</item>
+    </style>
+
+    <style name="Widget.App.Button" parent="Widget.Material3.Button">
+        <item name="android:minHeight">52dp</item>
+        <item name="cornerRadius">16dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="Widget.App.Button.Quiet" parent="Widget.App.Button">
+        <item name="backgroundTint">@color/surface_high</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="iconTint">@color/text</item>
+    </style>
+
+    <style name="Widget.App.Button.Danger" parent="Widget.App.Button.Quiet">
+        <item name="android:textColor">@color/danger</item>
+        <item name="iconTint">@color/danger</item>
+    </style>
+
+    <style name="Widget.App.IconButton" parent="Widget.Material3.Button.IconButton.Filled">
+        <item name="backgroundTint">@color/surface_high</item>
+        <item name="iconTint">@color/text</item>
+    </style>
+
+    <style name="Widget.App.Segment" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="backgroundTint">@color/segment_background</item>
+        <item name="android:textColor">@color/chip_text</item>
+        <item name="strokeColor">@color/outline</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+    </style>
+
+    <style name="Widget.App.Input" parent="Widget.Material3.TextInputLayout.FilledBox.Dense">
+        <item name="boxBackgroundColor">@color/surface_high</item>
+        <item name="boxStrokeWidth">0dp</item>
+        <item name="boxCornerRadiusTopStart">14dp</item>
+        <item name="boxCornerRadiusTopEnd">14dp</item>
+        <item name="boxCornerRadiusBottomStart">14dp</item>
+        <item name="boxCornerRadiusBottomEnd">14dp</item>
+    </style>
+
+    <style name="Text.Screen" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:textColor">@color/text</item>
         <item name="android:textStyle">bold</item>
+        <item name="android:textSize">28sp</item>
     </style>
-
-    <style name="TextAppearance.SkodaDash.CardValue" parent="TextAppearance.Material3.HeadlineLarge">
-        <item name="android:textColor">@color/white</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
+    <style name="Text.Section" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:textColor">@color/text</item>
         <item name="android:textStyle">bold</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+    <style name="Text.Value" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+    <style name="Text.Body" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="Text.Muted" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:textColor">@color/text_muted</item>
+        <item name="android:textSize">13sp</item>
     </style>
 </resources>

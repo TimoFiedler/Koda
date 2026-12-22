@@ -1,0 +1,6 @@
+<resources>
+    <declare-styleable name="StatTile">
+        <attr name="tileIcon" format="reference" />
+        <attr name="tileLabel" format="string" />
+    </declare-styleable>
+</resources>

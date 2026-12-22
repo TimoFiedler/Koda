@@ -52,21 +52,24 @@ fun shell(command: String): String {
 /** Ersetzt das GPS durch eine erfundene Strecke geradeaus nach Norden. */
 class FakeGps : AutoCloseable {
     private val manager = app.getSystemService(LocationManager::class.java)
+
+    // Genau die Quelle ersetzen, die die App auf diesem Android benutzt
+    private val provider = LocationSource.provider(manager, gpsOnly = false)
     private var lat = 50.0
 
     init {
         shell("appops set ${app.packageName} android:mock_location allow")
         @Suppress("DEPRECATION")
         manager.addTestProvider(
-            LocationManager.GPS_PROVIDER, false, false, false, false, true, true, true,
+            provider, false, false, false, false, true, true, true,
             Criteria.POWER_LOW, Criteria.ACCURACY_FINE
         )
-        manager.setTestProviderEnabled(LocationManager.GPS_PROVIDER, true)
+        manager.setTestProviderEnabled(provider, true)
     }
 
     fun drive(seconds: Int, kmh: Double) = repeat(seconds) {
         lat += kmh / 3.6 / 111_195
-        manager.setTestProviderLocation(LocationManager.GPS_PROVIDER, Location(LocationManager.GPS_PROVIDER).apply {
+        manager.setTestProviderLocation(provider, Location(provider).apply {
             latitude = lat
             longitude = 8.0
             accuracy = 5f
@@ -79,7 +82,7 @@ class FakeGps : AutoCloseable {
         SystemClock.sleep(1000)
     }
 
-    override fun close() = manager.removeTestProvider(LocationManager.GPS_PROVIDER)
+    override fun close() = manager.removeTestProvider(provider)
 }
 
 val activeTripFile: File get() = File(app.filesDir, "active_trip.json")
