@@ -56,7 +56,8 @@ class AppFlowTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             onView(withId(R.id.screenTitle)).check(matches(withText("Übersicht")))
             openTab(R.id.nav_drive)
-            onView(withId(R.id.speedometer)).check(matches(isDisplayed()))
+            onView(withId(R.id.map)).check(matches(isDisplayed()))
+            onView(withId(R.id.tripButton)).perform(scrollTo()).check(matches(isDisplayed()))
             openTab(R.id.nav_trips)
             eventually("Hinweis ohne Fahrten") { onView(withId(R.id.emptyText)).check(matches(isDisplayed())) }
             openTab(R.id.nav_stats)
@@ -76,6 +77,7 @@ class AppFlowTest {
                 waitUntil("Fahrt läuft") { TripService.isRunning }
                 gps.drive(seconds = 12, kmh = 50.0)
                 eventually("Cockpit zeigt die Fahrt") { onView(withId(R.id.tripButton)).check(matches(withText("Fahrt beenden"))) }
+                onView(withId(R.id.speedometer)).check(matches(isDisplayed()))
                 onView(withId(R.id.gpsQuality)).check(matches(withText(containsString("5 m"))))
                 onView(withId(R.id.tripButton)).perform(scrollTo(), click())
                 waitUntil("Fahrt beendet") { !TripService.isRunning }
