@@ -73,10 +73,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun getAutoTripThreshold(): Int = values()[autoTripThresholdKey] ?: 15
 
     suspend fun saveCarModel(model: String) { context.dataStore.edit { it[carModelKey] = model } }
-    suspend fun getCarModel(): String = values()[carModelKey] ?: "Scala"
+    suspend fun getCarModel(): String = values()[carModelKey] ?: "Skoda"
 
     suspend fun saveProfileImageUri(uri: String) { context.dataStore.edit { it[profileImageKey] = uri } }
     suspend fun getProfileImageUri(): String = values()[profileImageKey] ?: ""
+
+    /** Entfernt nur die Zugangsdaten. Alle anderen Einstellungen gelten auch ohne Skoda. */
+    suspend fun disconnect() {
+        secrets.remove("api_key")
+        secrets.remove("vin")
+    }
 
     suspend fun clear() { context.dataStore.edit { it.clear() } }
 }

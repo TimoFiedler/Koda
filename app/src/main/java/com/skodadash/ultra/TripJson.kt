@@ -30,6 +30,7 @@ object TripJson {
         put("tags", JSONArray(trip.tags))
         trip.standingSec?.let { put("standingSec", it) }
         trip.stopCount?.let { put("stopCount", it) }
+        if (trip.speedBands.isNotEmpty()) put("speedBands", JSONArray(trip.speedBands))
         if (trip.category != TripCategory.NONE) put("category", trip.category.key)
         if (trip.preview.isNotEmpty()) {
             put("preview", JSONArray().apply { trip.preview.forEach { put(JSONArray().put(finite(it.lat)).put(finite(it.lon))) } })
@@ -93,7 +94,9 @@ object TripJson {
             standingSec = if (o.isNull("standingSec")) null else o.optLong("standingSec"),
             stopCount = if (o.isNull("stopCount")) null else o.optInt("stopCount"),
             category = TripCategory.fromKey(o.textOrNull("category")),
-            preview = o.optJSONArray("preview")?.let(::previewFromJson).orEmpty()
+            preview = o.optJSONArray("preview")?.let(::previewFromJson).orEmpty(),
+            speedBands = o.optJSONArray("speedBands")?.let { bands -> (0 until bands.length()).map { bands.optInt(it) } }
+                ?.takeIf { it.size == SpeedColor.STEPS.size }.orEmpty()
         )
         // Sehr alte Fahrten haben noch keine Punktzahl
         return if (trip.score == 0 && trip.distanceMeters > 0) trip.withScores() else trip

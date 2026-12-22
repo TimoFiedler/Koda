@@ -31,6 +31,8 @@ object TripFormat {
     fun euro(value: Double): String = String.format(Locale.GERMANY, "%.2f €", value)
     fun decimal(value: Double, digits: Int = 1): String = String.format(Locale.GERMANY, "%.${digits}f", value)
 
+    fun isToday(time: Long, now: Long = System.currentTimeMillis()): Boolean = daysBetween(time, now) == 0
+
     fun dayAndClock(time: Long, now: Long = System.currentTimeMillis()): String {
         val day = when (daysBetween(time, now)) {
             0 -> "Heute"
@@ -39,6 +41,9 @@ object TripFormat {
         }
         return "$day, ${clock(time)}"
     }
+
+    /** Eigener Name oder schlicht der Zeitpunkt. */
+    fun title(trip: TripData, now: Long = System.currentTimeMillis()): String = trip.customName.ifEmpty { dayAndClock(trip.startTime, now) }
 
     private fun daysBetween(time: Long, now: Long): Int {
         fun day(value: Long) = Calendar.getInstance().apply {

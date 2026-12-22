@@ -63,8 +63,8 @@ class TripsFragment : Fragment(R.layout.fragment_trips) {
         val shown = filter.apply(loaded.trips)
         adapter.show(shown)
         showEmpty(when {
-            loaded.trips.isEmpty() && loaded.unreadable == 0 -> "Noch keine Fahrten.\nStarte eine im Cockpit oder schalte dort die Automatik ein."
-            shown.isEmpty() && loaded.trips.isNotEmpty() -> "Keine Fahrt passt zur Suche."
+            loaded.trips.isEmpty() && loaded.unreadable == 0 -> "Noch keine Fahrten"
+            shown.isEmpty() && loaded.trips.isNotEmpty() -> "Nichts gefunden"
             loaded.trips.isEmpty() -> "Die Fahrten sind beschädigt. Die Daten liegen weiter auf dem Gerät."
             else -> null
         })

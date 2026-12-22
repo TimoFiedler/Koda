@@ -37,6 +37,9 @@ class TripStorage(
 ) {
     private var migrated = false
 
+    /** Fahrten, bei denen das Nachrechnen schon versucht wurde. */
+    private val upgraded = HashSet<Long>()
+
     /** @throws IOException wenn die Fahrt nicht geschrieben werden konnte */
     @Synchronized
     fun saveTrip(trip: TripData) {
@@ -52,7 +55,8 @@ class TripStorage(
         val trips = metaFiles().mapNotNull { file ->
             readMeta(file).also { if (it == null) unreadable++ }?.let(::withPreview)
         }
-        return TripLoadResult(trips.sortedBy { it.startTime }, unreadable)
+        // Fehlmessungen aus älteren Versionen nicht zeigen. Die Dateien bleiben liegen.
+        return TripLoadResult(trips.filter(TripQuality::isReal).sortedBy { it.startTime }, unreadable)
     }
 
     fun getTrips(): List<TripData> = loadAll().trips
@@ -63,7 +67,7 @@ class TripStorage(
         ensureReady()
         val file = metaFile(id)
         if (!file.exists()) return null
-        return readMeta(file)?.copy(points = readTrack(id))
+        return readMeta(file)?.let(::withPreview)?.copy(points = readTrack(id))
     }
 
     /** Ändert Kopfdaten wie Name, Notiz oder Kategorie. Die Route bleibt unberührt. */
@@ -75,10 +79,13 @@ class TripStorage(
         return true
     }
 
-    /** Fahrten aus Version 6.3 haben noch keine Vorschau. Sie wird einmal berechnet und gemerkt. */
+    /** Ältere Fahrten haben noch keine Vorschau oder Tempostufen. Beides wird einmal berechnet und gemerkt. */
     private fun withPreview(trip: TripData): TripData {
-        if (trip.preview.isNotEmpty() || !trackFile(trip.id).exists()) return trip
-        val updated = trip.copy(preview = previewOf(readTrack(trip.id)))
+        if (trip.preview.isNotEmpty() && trip.speedBands.isNotEmpty() || !trackFile(trip.id).exists()) return trip
+        if (trip.id in upgraded) return trip
+        upgraded.add(trip.id)
+        val points = readTrack(trip.id)
+        val updated = trip.copy(preview = previewOf(points), speedBands = trip.speedBands.ifEmpty { SpeedColor.bandsOf(points) })
         if (updated.preview.isEmpty()) return trip
         try {
             writeMeta(updated)
@@ -181,7 +188,7 @@ class TripStorage(
         if (points.isNotEmpty()) {
             AtomicWriter.write(trackFile(trip.id), gzip(JSONObject().put("points", TripJson.pointsToJson(points)).toString()))
         }
-        writeMeta(if (points.isEmpty()) trip else trip.copy(preview = previewOf(points)))
+        writeMeta(if (points.isEmpty()) trip else trip.copy(preview = previewOf(points), speedBands = trip.speedBands.ifEmpty { SpeedColor.bandsOf(points) }))
     }
 
     private fun readMeta(file: File): TripData? = try {

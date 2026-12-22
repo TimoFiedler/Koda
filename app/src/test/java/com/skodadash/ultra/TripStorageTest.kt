@@ -30,7 +30,7 @@ class TripStorageTest {
         ).copy(notes = "Stau", tags = listOf("a", "b"))
         storage().saveTrip(original)
         val loaded = storage().getTripById(5)!!
-        assertEquals(original, loaded.copy(preview = emptyList()))
+        assertEquals(original, loaded.copy(preview = emptyList(), speedBands = emptyList()))
         assertEquals(10, loaded.preview.size)
     }
 
@@ -239,5 +239,24 @@ class TripStorageTest {
         assertEquals(listOf("7.json"), dir.list()!!.filter { it.endsWith(".json") })
         assertFalse(File(temp.root.parentFile, "boese.json").exists())
         assertEquals(ImportResult(0, 0, 0), storage().importFrom("keine zip-datei".byteInputStream()))
+    }
+
+    @Test
+    fun `Fehlmessungen aus alten Versionen erscheinen nicht, ihre Dateien bleiben`() {
+        storage().saveTrip(trip(id = 1, distanceMeters = 9.0, durationSec = 10, isAuto = true))
+        storage().saveTrip(trip(id = 2, distanceMeters = 250.0, isAuto = true))
+        storage().saveTrip(trip(id = 3, distanceMeters = 250.0, isAuto = false))
+        storage().saveTrip(trip(id = 4, distanceMeters = 5_000.0, isAuto = true))
+        assertEquals(listOf(3L, 4L), storage().getTrips().map { it.id })
+        assertTrue(File(dir, "1.json").exists())
+    }
+
+    @Test
+    fun `Tempostufen alter Fahrten werden aus der Route berechnet`() {
+        storage().saveTrip(trip(id = 1, points = points(101)))
+        val file = File(dir, "1.json")
+        file.writeText(JSONObject(file.readText()).apply { remove("speedBands") }.toString())
+        assertEquals(listOf(0, 100, 0, 0, 0, 0), storage().getTrips().single().speedBands)
+        assertTrue("speedBands" in File(dir, "1.json").readText())
     }
 }

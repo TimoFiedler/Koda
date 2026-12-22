@@ -29,7 +29,7 @@ object CsvWriter {
                     number(trip.maxSpeedKmh, 0),
                     trip.standingSec?.let { number(it / 60.0, 0) }.orEmpty(),
                     if (trip.category == TripCategory.NONE) "" else trip.category.label,
-                    text(trip.customName.ifEmpty { StatsHelper.suggestTripName(trip) }),
+                    text(trip.customName),
                     text(trip.notes),
                     number(CostCalculator.calculate(trip, engine, costs).costEuro, 2),
                     if (trip.isAuto) "automatisch" else "manuell"

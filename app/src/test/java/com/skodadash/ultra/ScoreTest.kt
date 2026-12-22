@@ -11,7 +11,6 @@ class ScoreTest {
         assertEquals(120 + 15 + 8 + 12 + 60 + 25, calm.calculateSportScore())
         assertEquals(100, calm.calculateEcoScore())
         assertEquals(100, calm.calculateEfficiencyScore())
-        assertEquals("Sehr sanft", calm.getDrivingStyle())
     }
 
     @Test
@@ -23,7 +22,6 @@ class ScoreTest {
         )
         assertEquals(12 + 1 + 90 + 60 + 70 + 35 + 20 - 9 + 8 + 12 + 6 + 4 + 8, sporty.calculateSportScore())
         assertEquals(100 - 25 - 20 - 5, sporty.copy(maxBrake = 2.5, maxSpeedKmh = 100.0, avgSpeedKmh = 80.0).calculateEcoScore())
-        assertEquals("Sehr sportlich", sporty.getDrivingStyle())
     }
 
     @Test
@@ -40,14 +38,5 @@ class ScoreTest {
         assertEquals(scored.calculateSportScore(), scored.score)
         assertEquals(scored.score, scored.sportScore)
         assertEquals(100, scored.ecoScore)
-        assertEquals("Geuebt", scored.getLevel())
-    }
-
-    @Test
-    fun `Erfolge zählen Fahrten und Strecke`() {
-        val achievements = AchievementsHelper.getAchievements(List(10) { trip(id = it.toLong(), distanceMeters = 10_000.0) }).associateBy { it.id }
-        assertEquals(true, achievements.getValue("explorer_10").unlocked)
-        assertEquals(true, achievements.getValue("distance_100").unlocked)
-        assertEquals(false, achievements.getValue("distance_500").unlocked)
     }
 }

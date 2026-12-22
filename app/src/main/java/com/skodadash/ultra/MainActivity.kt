@@ -150,8 +150,8 @@ class MainActivity : AppCompatActivity() {
             val activeTrip = ActiveTripStore.get(this)
             val restored = withContext(Dispatchers.IO) { activeTrip.load() } ?: return
             if (ActiveTripStore.canResume(restored.savedAt, System.currentTimeMillis()) && TripControl.resumeTrip(this)) return
-            withContext(Dispatchers.IO) { activeTrip.finishInto(TripStorage.get(this@MainActivity)) }
-            toast("Unterbrochene Fahrt wurde gesichert")
+            val saved = withContext(Dispatchers.IO) { activeTrip.finishInto(TripStorage.get(this@MainActivity)) }
+            if (saved != null) toast("Unterbrochene Fahrt gesichert")
         } catch (e: IOException) {
             Log.e(TAG, "Unterbrochene Fahrt konnte nicht gesichert werden", e)
         }

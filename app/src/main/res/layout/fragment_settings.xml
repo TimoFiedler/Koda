@@ -19,132 +19,7 @@
             android:layout_height="wrap_content"
             android:text="Profil"
             android:textAppearance="@style/Text.Screen"
-            android:layout_marginBottom="14dp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Fahrzeug"
-            android:textAppearance="@style/Text.Section"
-            android:layout_marginTop="12dp"
-            android:layout_marginBottom="10dp" />
-
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="18dp">
-
-                <com.google.android.material.textfield.TextInputLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    style="@style/Widget.App.Input"
-                    android:hint="Modell, z. B. Scala"
-                    android:layout_marginBottom="10dp">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/model"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="textCapWords"
-                        android:imeOptions="actionDone"
-                        android:importantForAutofill="no" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <com.google.android.material.textfield.TextInputLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    style="@style/Widget.App.Input"
-                    android:hint="FIN (Fahrgestellnummer)"
-                    android:layout_marginBottom="10dp">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/vin"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="textCapCharacters|textNoSuggestions"
-                        android:imeOptions="actionDone"
-                        android:importantForAutofill="no" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <com.google.android.material.textfield.TextInputLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    style="@style/Widget.App.Input"
-                    android:hint="API-Key"
-                    app:endIconMode="password_toggle"
-                    android:layout_marginBottom="10dp">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/apiKey"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="textPassword"
-                        android:imeOptions="actionDone"
-                        android:importantForAutofill="no" />
-                </com.google.android.material.textfield.TextInputLayout>
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Key erstellen: MySkoda App → Profil → Drittanbieter-Zugriff"
-                    android:textAppearance="@style/Text.Muted"
-                    android:layout_marginBottom="14dp" />
-
-                <com.google.android.material.button.MaterialButtonToggleGroup
-                    android:id="@+id/engine"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:singleSelection="true"
-                    app:selectionRequired="true"
-                    android:layout_marginBottom="10dp">
-
-                    <Button
-                        android:id="@+id/engineCombustion"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Verbrenner"
-                        style="@style/Widget.App.Segment" />
-
-                    <Button
-                        android:id="@+id/engineElectric"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Elektro"
-                        style="@style/Widget.App.Segment" />
-
-                    <Button
-                        android:id="@+id/engineHybrid"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="Hybrid"
-                        style="@style/Widget.App.Segment" />
-                </com.google.android.material.button.MaterialButtonToggleGroup>
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/saveVehicle"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    style="@style/Widget.App.Button"
-                    android:text="Speichern" />
-
-                <TextView
-                    android:id="@+id/rateLimit"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:textAppearance="@style/Text.Muted"
-                    android:gravity="center"
-                    android:layout_marginTop="8dp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+            android:layout_marginBottom="6dp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -179,32 +54,18 @@
                         android:contentDescription="@null"
                         android:layout_marginEnd="14dp" />
 
-                    <LinearLayout
+                    <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:layout_weight="1">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Automatisch per GPS"
-                            android:textAppearance="@style/Text.Body" />
-
-                        <TextView
-                            android:id="@+id/autoSwitchInfo"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Startet, sobald du losfährst"
-                            android:textAppearance="@style/Text.Muted"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
+                        android:text="Automatisch starten"
+                        android:textAppearance="@style/Text.Body"
+                        android:layout_weight="1" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/autoSwitch"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:contentDescription="Automatisch per GPS"
+                        android:contentDescription="Automatisch starten"
                         android:layout_marginStart="12dp" />
                 </LinearLayout>
 
@@ -214,14 +75,14 @@
                     android:layout_height="wrap_content"
                     app:singleSelection="true"
                     app:selectionRequired="true"
-                    android:layout_marginTop="12dp">
+                    android:layout_marginTop="10dp">
 
                     <Button
                         android:id="@+id/threshold10"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="10 km/h"
+                        android:text="ab 10 km/h"
                         style="@style/Widget.App.Segment" />
 
                     <Button
@@ -229,7 +90,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="15 km/h"
+                        android:text="ab 15 km/h"
                         style="@style/Widget.App.Segment" />
 
                     <Button
@@ -237,7 +98,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="25 km/h"
+                        android:text="ab 25 km/h"
                         style="@style/Widget.App.Segment" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
@@ -253,7 +114,7 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:background="?attr/selectableItemBackground"
-                    android:minHeight="56dp"
+                    android:minHeight="52dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical">
@@ -266,28 +127,23 @@
                         android:contentDescription="@null"
                         android:layout_marginEnd="14dp" />
 
-                    <LinearLayout
+                    <TextView
+                        android:id="@+id/bluetoothTitle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:layout_weight="1">
+                        android:text="Auto per Bluetooth"
+                        android:textAppearance="@style/Text.Body"
+                        android:layout_weight="1" />
 
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Automatisch per Bluetooth"
-                            android:textAppearance="@style/Text.Body" />
-
-                        <TextView
-                            android:id="@+id/bluetoothInfo"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Startet, wenn sich das Handy mit dem Auto verbindet"
-                            android:textAppearance="@style/Text.Muted"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
+                    <TextView
+                        android:id="@+id/bluetoothInfo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="@style/Text.Muted"
+                        android:layout_marginHorizontal="8dp" />
 
                     <ImageView
+                        android:id="@+id/bluetoothArrow"
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_chevron"
@@ -295,16 +151,11 @@
                         android:contentDescription="@null" />
                 </LinearLayout>
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/outline"
-                    android:layout_marginVertical="12dp" />
-
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
+                    android:minHeight="52dp"
                     android:gravity="center_vertical">
 
                     <ImageView
@@ -315,26 +166,12 @@
                         android:contentDescription="@null"
                         android:layout_marginEnd="14dp" />
 
-                    <LinearLayout
+                    <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:layout_weight="1">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Nur Satelliten-GPS"
-                            android:textAppearance="@style/Text.Body" />
-
-                        <TextView
-                            android:id="@+id/gpsOnlyInfo"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Aus ist meist genauer: dann helfen die Bewegungssensoren mit"
-                            android:textAppearance="@style/Text.Muted"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
+                        android:text="Nur Satelliten-GPS"
+                        android:textAppearance="@style/Text.Body"
+                        android:layout_weight="1" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/gpsOnly"
@@ -349,7 +186,7 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Kosten"
+            android:text="Verbrauch"
             android:textAppearance="@style/Text.Section"
             android:layout_marginTop="12dp"
             android:layout_marginBottom="10dp" />
@@ -364,6 +201,39 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:padding="18dp">
+
+                <com.google.android.material.button.MaterialButtonToggleGroup
+                    android:id="@+id/engine"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:singleSelection="true"
+                    app:selectionRequired="true"
+                    android:layout_marginBottom="12dp">
+
+                    <Button
+                        android:id="@+id/engineCombustion"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Verbrenner"
+                        style="@style/Widget.App.Segment" />
+
+                    <Button
+                        android:id="@+id/engineElectric"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Elektro"
+                        style="@style/Widget.App.Segment" />
+
+                    <Button
+                        android:id="@+id/engineHybrid"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Hybrid"
+                        style="@style/Widget.App.Segment" />
+                </com.google.android.material.button.MaterialButtonToggleGroup>
 
                 <LinearLayout
                     android:id="@+id/fuelRow"
@@ -458,7 +328,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     style="@style/Widget.App.Button.Quiet"
-                    android:text="Übernehmen" />
+                    android:text="Speichern" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -481,17 +351,11 @@
                 android:orientation="vertical"
                 android:padding="18dp">
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Akzentfarbe"
-                    android:textAppearance="@style/Text.Body"
-                    android:layout_marginBottom="10dp" />
-
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
+                    android:layout_marginBottom="8dp"
                     android:gravity="center_vertical">
 
                     <com.google.android.material.button.MaterialButton
@@ -545,19 +409,13 @@
                         android:layout_marginEnd="10dp" />
                 </LinearLayout>
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/outline"
-                    android:layout_marginVertical="12dp" />
-
                 <LinearLayout
                     android:id="@+id/pickImage"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:background="?attr/selectableItemBackground"
-                    android:minHeight="56dp"
+                    android:minHeight="52dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical">
@@ -570,20 +428,16 @@
                         android:contentDescription="@null"
                         android:layout_marginEnd="14dp" />
 
-                    <LinearLayout
+                    <TextView
+                        android:id="@+id/pickImageTitle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:layout_weight="1">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Profilbild wählen"
-                            android:textAppearance="@style/Text.Body" />
-                    </LinearLayout>
+                        android:text="Profilbild"
+                        android:textAppearance="@style/Text.Body"
+                        android:layout_weight="1" />
 
                     <ImageView
+                        android:id="@+id/pickImageArrow"
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_chevron"
@@ -618,7 +472,7 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:background="?attr/selectableItemBackground"
-                    android:minHeight="56dp"
+                    android:minHeight="52dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical">
@@ -631,28 +485,16 @@
                         android:contentDescription="@null"
                         android:layout_marginEnd="14dp" />
 
-                    <LinearLayout
+                    <TextView
+                        android:id="@+id/backupTitle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:layout_weight="1">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Sicherung erstellen"
-                            android:textAppearance="@style/Text.Body" />
-
-                        <TextView
-                            android:id="@+id/backupInfo"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Alle Fahrten als Datei, ohne Zugangsdaten"
-                            android:textAppearance="@style/Text.Muted"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
+                        android:text="Sicherung erstellen"
+                        android:textAppearance="@style/Text.Body"
+                        android:layout_weight="1" />
 
                     <ImageView
+                        android:id="@+id/backupArrow"
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_chevron"
@@ -666,7 +508,7 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:background="?attr/selectableItemBackground"
-                    android:minHeight="56dp"
+                    android:minHeight="52dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical">
@@ -679,28 +521,16 @@
                         android:contentDescription="@null"
                         android:layout_marginEnd="14dp" />
 
-                    <LinearLayout
+                    <TextView
+                        android:id="@+id/restoreTitle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:layout_weight="1">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Sicherung einlesen"
-                            android:textAppearance="@style/Text.Body" />
-
-                        <TextView
-                            android:id="@+id/restoreInfo"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Vorhandene Fahrten bleiben erhalten"
-                            android:textAppearance="@style/Text.Muted"
-                            android:layout_marginTop="2dp" />
-                    </LinearLayout>
+                        android:text="Sicherung einlesen"
+                        android:textAppearance="@style/Text.Body"
+                        android:layout_weight="1" />
 
                     <ImageView
+                        android:id="@+id/restoreArrow"
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_chevron"
@@ -714,7 +544,7 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:background="?attr/selectableItemBackground"
-                    android:minHeight="56dp"
+                    android:minHeight="52dp"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical">
@@ -727,20 +557,16 @@
                         android:contentDescription="@null"
                         android:layout_marginEnd="14dp" />
 
-                    <LinearLayout
+                    <TextView
+                        android:id="@+id/deleteTripsTitle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:layout_weight="1">
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Alle Fahrten löschen"
-                            android:textAppearance="@style/Text.Body" />
-                    </LinearLayout>
+                        android:text="Alle Fahrten löschen"
+                        android:textAppearance="@style/Text.Body"
+                        android:layout_weight="1" />
 
                     <ImageView
+                        android:id="@+id/deleteTripsArrow"
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_chevron"
@@ -750,14 +576,145 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/logout"
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            style="@style/Widget.App.Button.Danger"
-            android:text="Abmelden"
-            app:icon="@drawable/ic_logout"
-            app:iconGravity="textStart" />
+            android:text="Skoda"
+            android:textAppearance="@style/Text.Section"
+            android:layout_marginTop="12dp"
+            android:layout_marginBottom="10dp" />
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <LinearLayout
+                    android:id="@+id/skoda"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:background="?attr/selectableItemBackground"
+                    android:minHeight="52dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical">
+
+                    <ImageView
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:src="@drawable/ic_link"
+                        app:tint="@color/text_muted"
+                        android:contentDescription="@null"
+                        android:layout_marginEnd="14dp" />
+
+                    <TextView
+                        android:id="@+id/skodaTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:text="Skoda verbinden"
+                        android:textAppearance="@style/Text.Body"
+                        android:layout_weight="1" />
+
+                    <ImageView
+                        android:id="@+id/skodaArrow"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:src="@drawable/ic_chevron"
+                        app:tint="@color/text_muted"
+                        android:contentDescription="@null" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/skodaForm"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginTop="12dp"
+                    android:visibility="gone">
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        style="@style/Widget.App.Input"
+                        android:hint="Modell"
+                        android:layout_marginBottom="10dp">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/model"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="textCapWords"
+                            android:imeOptions="actionDone"
+                            android:importantForAutofill="no" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        style="@style/Widget.App.Input"
+                        android:hint="FIN"
+                        android:layout_marginBottom="10dp">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/vin"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="textCapCharacters|textNoSuggestions"
+                            android:imeOptions="actionDone"
+                            android:importantForAutofill="no" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        style="@style/Widget.App.Input"
+                        android:hint="API-Key"
+                        app:endIconMode="password_toggle"
+                        android:layout_marginBottom="10dp">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/apiKey"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="textPassword"
+                            android:imeOptions="actionDone"
+                            android:importantForAutofill="no" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/saveVehicle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        style="@style/Widget.App.Button"
+                        android:text="Speichern" />
+
+                    <TextView
+                        android:id="@+id/rateLimit"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="@style/Text.Muted"
+                        android:gravity="center"
+                        android:layout_marginTop="8dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/logout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        style="@style/Widget.App.Button.Danger"
+                        android:text="Trennen"
+                        app:icon="@drawable/ic_logout"
+                        app:iconGravity="textStart"
+                        android:layout_marginTop="6dp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <TextView
             android:id="@+id/version"
@@ -765,6 +722,6 @@
             android:layout_height="wrap_content"
             android:textAppearance="@style/Text.Muted"
             android:gravity="center"
-            android:layout_marginTop="16dp" />
+            android:layout_marginTop="12dp" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

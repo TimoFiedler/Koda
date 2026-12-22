@@ -10,6 +10,6 @@ data class TripFilter(val query: String = "", val category: TripCategory? = null
     }
 
     private fun searchText(trip: TripData) =
-        listOf(trip.customName.ifEmpty { StatsHelper.suggestTripName(trip) }, trip.notes, trip.category.label, TripFormat.date(trip.startTime))
+        listOf(trip.customName, trip.notes, trip.category.label, TripFormat.date(trip.startTime))
             .joinToString(" ").lowercase()
 }

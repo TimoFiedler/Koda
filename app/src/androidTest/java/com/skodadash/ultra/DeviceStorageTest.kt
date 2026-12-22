@@ -77,6 +77,13 @@ class DeviceStorageTest {
             assertEquals("55% Tank", view.findViewById<TextView>(R.id.tvWidgetBattery).text.toString())
             assertEquals("480 km Reichweite", view.findViewById<TextView>(R.id.tvWidgetRange).text.toString())
             assertEquals("Unbekannt", view.findViewById<TextView>(R.id.tvWidgetLock).text.toString())
+
+            // Ohne Skoda: Fahrten der letzten 7 Tage
+            VehicleCache.get(app).clear()
+            TripSummary(PrefsStore(app.getSharedPreferences("trip_summary", Context.MODE_PRIVATE))).save(emptyList())
+            val tracker = SkodaWidgetProvider.buildViews(app, 4711).apply(app, FrameLayout(app))
+            assertEquals("FAHRTEN", tracker.findViewById<TextView>(R.id.tvWidgetTitle).text.toString())
+            assertEquals("0 m", tracker.findViewById<TextView>(R.id.tvWidgetBattery).text.toString())
         }
     }
 }

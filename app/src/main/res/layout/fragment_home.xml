@@ -18,7 +18,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:layout_marginBottom="18dp"
+            android:layout_marginBottom="16dp"
             android:gravity="center_vertical">
 
             <LinearLayout
@@ -28,7 +28,7 @@
                 android:layout_weight="1">
 
                 <TextView
-                    android:id="@+id/carName"
+                    android:id="@+id/screenTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textAppearance="@style/Text.Screen"
@@ -40,7 +40,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:textAppearance="@style/Text.Muted"
-                    android:layout_marginTop="2dp" />
+                    android:layout_marginTop="2dp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
@@ -50,7 +51,8 @@
                 style="@style/Widget.App.IconButton"
                 app:icon="@drawable/ic_refresh"
                 android:contentDescription="Fahrzeugdaten aktualisieren"
-                android:layout_marginStart="8dp" />
+                android:layout_marginStart="8dp"
+                android:visibility="gone" />
 
             <com.google.android.material.imageview.ShapeableImageView
                 android:id="@+id/profileImage"
@@ -64,46 +66,11 @@
         </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/connectCard"
+            android:id="@+id/vehicleCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
             android:visibility="gone">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="18dp">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Auto verbinden"
-                    android:textAppearance="@style/Text.Section" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Mit API-Key und FIN siehst du hier Tank, Reichweite und Verriegelung. Fahrten aufzeichnen geht auch ohne."
-                    android:textAppearance="@style/Text.Muted"
-                    android:layout_marginTop="6dp"
-                    android:layout_marginBottom="14dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/connect"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    style="@style/Widget.App.Button.Quiet"
-                    android:text="Jetzt verbinden" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/vehicleCard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -130,6 +97,7 @@
                         android:layout_weight="1">
 
                         <LinearLayout
+                            android:id="@+id/rangeRow"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
@@ -169,6 +137,7 @@
                         </LinearLayout>
 
                         <LinearLayout
+                            android:id="@+id/odometerRow"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
@@ -208,6 +177,7 @@
                         </LinearLayout>
 
                         <LinearLayout
+                            android:id="@+id/lockRow"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
@@ -247,6 +217,7 @@
                         </LinearLayout>
 
                         <LinearLayout
+                            android:id="@+id/chargingRow"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
@@ -300,6 +271,58 @@
             android:layout_marginBottom="12dp" />
 
         <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Heute"
+                    android:textAppearance="@style/Text.Section"
+                    android:layout_marginBottom="14dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:baselineAligned="false"
+                    android:gravity="center_vertical">
+
+                    <com.skodadash.ultra.StatTile
+                        android:id="@+id/todayDistance"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        app:tileIcon="@drawable/ic_distance"
+                        app:tileLabel="Strecke" />
+
+                    <com.skodadash.ultra.StatTile
+                        android:id="@+id/todayTime"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        app:tileIcon="@drawable/ic_time"
+                        app:tileLabel="Fahrzeit" />
+
+                    <com.skodadash.ultra.StatTile
+                        android:id="@+id/todayTrips"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        app:tileIcon="@drawable/ic_nav_trips"
+                        app:tileLabel="Fahrten" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
             android:id="@+id/parkingCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -335,9 +358,8 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Hier steht dein Auto"
-                            android:textAppearance="@style/Text.Body"
-                            android:textStyle="bold" />
+                            android:text="Dein Auto"
+                            android:textAppearance="@style/Text.Body" />
 
                         <TextView
                             android:id="@+id/parkingInfo"
@@ -359,7 +381,6 @@
         </com.google.android.material.card.MaterialCardView>
 
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/weekCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp">
@@ -384,18 +405,18 @@
                         android:layout_weight="1" />
 
                     <TextView
+                        android:id="@+id/weekChange"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="@style/Text.Muted"
+                        android:layout_marginEnd="10dp" />
+
+                    <TextView
                         android:id="@+id/weekDistance"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textAppearance="@style/Text.Value" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/weekInfo"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:textAppearance="@style/Text.Muted"
-                    android:layout_marginTop="2dp" />
 
                 <com.skodadash.ultra.BarChartView
                     android:id="@+id/weekChart"
@@ -406,16 +427,19 @@
         </com.google.android.material.card.MaterialCardView>
 
         <TextView
-            android:id="@+id/lastTripTitle"
+            android:id="@+id/lastTripsTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Letzte Fahrt"
+            android:text="Letzte Fahrten"
             android:textAppearance="@style/Text.Section"
             android:layout_marginTop="8dp"
-            android:layout_marginBottom="10dp" />
+            android:layout_marginBottom="10dp"
+            android:visibility="gone" />
 
-        <include
-            android:id="@+id/lastTrip"
-            layout="@layout/item_trip" />
+        <LinearLayout
+            android:id="@+id/lastTrips"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

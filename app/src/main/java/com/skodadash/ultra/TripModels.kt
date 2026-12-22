@@ -75,7 +75,9 @@ data class TripData(
     val stopCount: Int? = null,
     val category: TripCategory = TripCategory.NONE,
     /** Grobe Route für Vorschau und Parkplatz, damit die Liste nicht jede ganze Route laden muss. */
-    val preview: List<GeoPosition> = emptyList()
+    val preview: List<GeoPosition> = emptyList(),
+    /** Sekunden je Tempostufe von [SpeedColor], leer wenn nicht bekannt. */
+    val speedBands: List<Int> = emptyList()
 ) {
     /** Berechnet alle Punktzahlen neu. */
     fun withScores(): TripData = calculateSportScore().let { sport ->
@@ -216,25 +218,5 @@ data class TripData(
         }
         if (avgSpeedKmh in 60.0..110.0) eff += 10
         return eff.coerceIn(0, 100)
-    }
-
-    fun getLevel(): String {
-        return when {
-            score >= 1000 -> "Legende"
-            score >= 600 -> "Profi"
-            score >= 350 -> "Fortgeschritten"
-            score >= 150 -> "Geuebt"
-            else -> "Einsteiger"
-        }
-    }
-
-    fun getDrivingStyle(): String {
-        return when {
-            maxG >= 1.0 && maxSpeedKmh >= 140 -> "Sehr sportlich"
-            maxG >= 0.7 && maxSpeedKmh >= 100 -> "Sportlich"
-            maxG >= 0.5 && avgSpeedKmh >= 60 -> "Dynamisch"
-            maxG < 0.3 && events.size < 5 -> "Sehr sanft"
-            else -> "Ausgewogen"
-        }
     }
 }

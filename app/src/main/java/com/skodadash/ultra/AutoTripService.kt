@@ -6,6 +6,10 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.hardware.TriggerEvent
+import android.hardware.TriggerEventListener
 import android.location.Location
 import android.location.LocationListener
 import android.os.Bundle
@@ -31,8 +35,6 @@ class AutoTripService : Service(), LocationListener {
         private const val NOTIFICATION_ID = 2
         private const val CHANNEL = "auto_trip_channel"
         private const val TICK_MS = 5_000L
-        private const val IDLE_INTERVAL_MS = 5_000L
-        private const val MOVING_INTERVAL_MS = 1_000L
 
         @Volatile
         var isRunning = false
@@ -40,12 +42,16 @@ class AutoTripService : Service(), LocationListener {
     }
 
     private lateinit var locations: LocationSource
+    private val sensors by lazy { getSystemService(SensorManager::class.java) }
+    private val motionSensor by lazy { sensors.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION) }
+    private var lastMotionAt = 0L
     private var detector: AutoTripDetector? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
             detector?.let { handle(it, it.onTick(System.currentTimeMillis(), TripService.isRunning)) }
+            if (detector?.approach?.isEmpty() == true && !TripService.isRunning) adjustInterval(moving = false)
             handler.postDelayed(this, TICK_MS)
         }
     }
@@ -85,7 +91,8 @@ class AutoTripService : Service(), LocationListener {
         loadThreshold()
 
         try {
-            locations.start(IDLE_INTERVAL_MS)
+            lastMotionAt = System.currentTimeMillis()
+            adjustInterval(moving = false)
         } catch (e: SecurityException) {
             Log.e(TAG, "Standort nicht freigegeben", e)
             leave()
@@ -95,6 +102,7 @@ class AutoTripService : Service(), LocationListener {
             leave()
             return
         }
+        waitForMotion()
         handler.postDelayed(tick, TICK_MS)
     }
 
@@ -107,24 +115,41 @@ class AutoTripService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        if (location.accuracy > TripRecorder.MAX_ACCURACY_M) return
-        val speedKmh = if (location.hasSpeed()) location.speed * 3.6 else null
         val current = detector ?: return
-        handle(current, current.onSpeed(speedKmh, System.currentTimeMillis(), TripService.isRunning))
-        // Im Stand reicht seltenes Nachsehen, das spart Akku. Bei Bewegung zählt jede Sekunde.
-        if (detector != null) {
-            val moving = TripService.isRunning || (speedKmh ?: 0.0) >= AutoTripDetector.STANDING_BELOW_KMH
-            locations.start(if (moving) MOVING_INTERVAL_MS else IDLE_INTERVAL_MS)
+        val sample = LocationSource.sample(location)
+        handle(current, current.onSample(sample, TripService.isRunning, ActiveTripStore::androidDistance))
+        if (detector == null) return
+        val moving = TripService.isRunning || current.approach.isNotEmpty()
+        if (moving) lastMotionAt = sample.time
+        adjustInterval(moving)
+    }
+
+    private fun adjustInterval(moving: Boolean) =
+        locations.start(AutoTripDetector.intervalMs(moving, System.currentTimeMillis() - lastMotionAt, motionSensor != null))
+
+    /** Meldet einmal, dass das Handy bewegt wird, und braucht dafür fast keinen Strom. */
+    private val motionListener = object : TriggerEventListener() {
+        override fun onTrigger(event: TriggerEvent?) {
+            if (detector == null) return
+            lastMotionAt = System.currentTimeMillis()
+            adjustInterval(moving = false)
+            waitForMotion()
         }
+    }
+
+    private fun waitForMotion() {
+        motionSensor?.let { sensors.requestTriggerSensor(motionListener, it) }
     }
 
     private fun handle(detector: AutoTripDetector, action: AutoTripDetector.Action) {
         when (action) {
-            AutoTripDetector.Action.START ->
+            AutoTripDetector.Action.START -> {
+                TripService.approach = detector.approach
                 if (!TripControl.startTrip(this, auto = true)) {
-                    updateNotification("Fahrt erkannt, Aufzeichnung nicht erlaubt - App öffnen")
+                    updateNotification("Aufzeichnung nicht erlaubt - App öffnen")
                     return
                 }
+            }
             AutoTripDetector.Action.STOP -> TripControl.stopTrip(this, parked = true)
             AutoTripDetector.Action.NONE -> Unit
         }
@@ -155,6 +180,7 @@ class AutoTripService : Service(), LocationListener {
         isRunning = false
         handler.removeCallbacks(tick)
         locations.stop()
+        motionSensor?.let { sensors.cancelTriggerSensor(motionListener, it) }
     }
 
     override fun onDestroy() {

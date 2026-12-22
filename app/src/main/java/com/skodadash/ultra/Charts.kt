@@ -13,7 +13,11 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -88,7 +92,6 @@ class SpeedometerView @JvmOverloads constructor(context: Context, attrs: Attribu
         speed = speedKmh
         // Skala wächst bei Bedarf, springt während der Fahrt aber nicht zurück
         if (speedKmh > 150) scale = 260
-        fill.color = if (speedKmh < 1) accentColor() else SpeedColor.of(speedKmh)
         contentDescription = "${speedKmh.roundToInt()} Kilometer pro Stunde"
         invalidate()
     }
@@ -103,20 +106,24 @@ class SpeedometerView @JvmOverloads constructor(context: Context, attrs: Attribu
         val cx = width / 2f
         val cy = radius + dp(10f)
         box.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        // Schrift und Skala wachsen mit, der Tacho steht mal allein und mal neben der G-Anzeige
+        val unit = radius / dp(100f)
+        valuePaint.textSize = sp(60f) * unit
+        unitPaint.textSize = sp(14f) * unit.coerceAtLeast(0.8f)
         canvas.drawArc(box, START, SWEEP, false, base)
         val share = (speed / scale).coerceIn(0.0, 1.0).toFloat()
         if (share > 0.004f) canvas.drawArc(box, START, SWEEP * share, false, fill)
 
         val step = if (scale > 200) 40 else 20
-        for (value in 0..scale step step) {
+        for (value in 0..scale step (if (unit < 0.85f) step * 2 else step)) {
             val angle = Math.toRadians((START + SWEEP * value / scale).toDouble())
             val x = cos(angle).toFloat()
             val y = sin(angle).toFloat()
             canvas.drawLine(cx + x * (radius - dp(13f)), cy + y * (radius - dp(13f)), cx + x * (radius - dp(18f)), cy + y * (radius - dp(18f)), tick)
             canvas.drawText("$value", cx + x * (radius - dp(32f)), cy + y * (radius - dp(32f)) + dp(4f), tickText)
         }
-        canvas.drawText("${speed.roundToInt()}", cx, cy + dp(18f), valuePaint)
-        canvas.drawText("km/h", cx, cy + dp(42f), unitPaint)
+        canvas.drawText("${speed.roundToInt()}", cx, cy + dp(18f) * unit, valuePaint)
+        canvas.drawText("km/h", cx, cy + dp(40f) * unit, unitPaint)
     }
 
     private companion object {
@@ -125,7 +132,7 @@ class SpeedometerView @JvmOverloads constructor(context: Context, attrs: Attribu
     }
 }
 
-/** Balken für Strecke je Tag, Monat oder Jahr. Antippen zeigt den Wert. */
+/** Balken je Tag, Monat oder Jahr. Antippen zeigt den Wert. */
 class BarChartView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     private val base = paint(ContextCompat.getColor(context, R.color.surface_high))
     private val fill = paint(accentColor())
@@ -134,10 +141,13 @@ class BarChartView @JvmOverloads constructor(context: Context, attrs: AttributeS
     private var bars: List<ChartBar> = emptyList()
     private var selected = -1
 
-    fun show(bars: List<ChartBar>) {
+    private var format: (Double) -> String = { "" }
+
+    fun show(bars: List<ChartBar>, format: (Double) -> String) {
         this.bars = bars
+        this.format = format
         selected = -1
-        contentDescription = bars.joinToString(", ") { "${it.label}: ${it.value.roundToInt()} Kilometer" }
+        contentDescription = bars.joinToString(", ") { "${it.label}: ${format(it.value)}" }
         invalidate()
     }
 
@@ -148,7 +158,7 @@ class BarChartView @JvmOverloads constructor(context: Context, attrs: AttributeS
         val slot = width.toFloat() / bars.size
         val barWidth = min(slot * 0.62f, dp(34f))
         val radius = min(barWidth / 2, dp(8f))
-        val highest = max(bars.maxOf { it.value }, 1.0)
+        val highest = bars.maxOf { it.value }.takeIf { it > 0 } ?: 1.0
         val marked = if (selected >= 0) selected else bars.indexOfLast { it.value == highest }
         // Bei vielen Balken nur jede n-te Beschriftung, sonst laufen sie ineinander
         val every = ((labelPaint.measureText("Mmm") + dp(6f)) / slot).toInt() + 1
@@ -163,7 +173,7 @@ class BarChartView @JvmOverloads constructor(context: Context, attrs: AttributeS
             if ((bars.size - 1 - i) % every == 0) canvas.drawText(bar.label, x, height - dp(5f), labelPaint)
         }
         bars.getOrNull(marked)?.takeIf { it.value > 0 || selected >= 0 }?.let { bar ->
-            val text = TripFormat.distance(bar.value * 1000)
+            val text = format(bar.value)
             val half = valuePaint.measureText(text) / 2
             canvas.drawText(text, (slot * (marked + 0.5f)).coerceIn(half, width - half), dp(14f), valuePaint)
         }
@@ -179,27 +189,31 @@ class BarChartView @JvmOverloads constructor(context: Context, attrs: AttributeS
     }
 }
 
-/** Tempo und Höhe über die Fahrt. Mit dem Finger entlangfahren zeigt die Stelle auf der Karte. */
-class TripChartView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
-    private val line = paint(accentColor(), dp(2.5f))
+/** Verlauf eines Werts über die Fahrt. Mit dem Finger entlangfahren zeigt die Stelle auf der Karte. */
+class LineChartView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+    private val line = paint(accentColor(), dp(2f))
     private val area = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val altitude = paint(ContextCompat.getColor(context, R.color.text_muted), dp(1.5f)).apply { alpha = 150 }
     private val grid = paint(ContextCompat.getColor(context, R.color.outline), dp(1f))
     private val cursor = paint(ContextCompat.getColor(context, R.color.text), dp(1.5f))
     private val dot = paint(ContextCompat.getColor(context, R.color.text))
     private val labelPaint = textPaint(11f, R.color.text_muted).apply { textAlign = Paint.Align.LEFT }
-    private val speedPath = Path()
+    private val linePath = Path()
     private val areaPath = Path()
-    private val altitudePath = Path()
     private var points: List<TripPoint> = emptyList()
-    private var topSpeed = 50
+    private var values: List<Double> = emptyList()
+    private var low = 0.0
+    private var high = 1.0
     private var selected = -1
 
-    var onSelect: ((TripPoint?) -> Unit)? = null
+    var onSelect: ((Int) -> Unit)? = null
 
-    fun show(points: List<TripPoint>) {
+    /** @param step Abstand der Skala, nach dem die Grenzen gerundet werden */
+    fun show(points: List<TripPoint>, step: Int, fromZero: Boolean, value: (TripPoint) -> Double) {
         this.points = points
-        topSpeed = (((points.maxOfOrNull { it.speedKmh } ?: 0.0) / 25).toInt() + 1) * 25
+        values = points.map(value)
+        low = if (fromZero) 0.0 else floor((values.minOrNull() ?: 0.0) / step) * step
+        high = ceil((values.maxOrNull() ?: 0.0) / step) * step
+        if (high <= low) high = low + step
         buildPaths()
         invalidate()
     }
@@ -209,74 +223,208 @@ class TripChartView @JvmOverloads constructor(context: Context, attrs: Attribute
         invalidate()
     }
 
-    private val left get() = dp(30f)
-    private val top get() = dp(10f)
+    private val left get() = dp(34f)
+    private val top get() = dp(8f)
     private val bottom get() = height - dp(8f)
 
     private fun x(index: Int): Float {
         val span = (points.last().time - points.first().time).coerceAtLeast(1)
-        return left + (width - left - dp(4f)) * (points[index].time - points.first().time) / span
+        return left + (width - left - dp(5f)) * (points[index].time - points.first().time) / span
     }
 
-    private fun y(speed: Double): Float = bottom - ((bottom - top) * speed / topSpeed).toFloat()
+    private fun y(value: Double): Float = bottom - ((bottom - top) * (value - low) / (high - low)).toFloat()
 
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) = buildPaths()
 
     private fun buildPaths() {
-        speedPath.reset()
+        linePath.reset()
         areaPath.reset()
-        altitudePath.reset()
         if (points.size < 2 || width == 0) return
-        points.indices.forEach { i -> if (i == 0) speedPath.moveTo(x(0), y(points[0].speedKmh)) else speedPath.lineTo(x(i), y(points[i].speedKmh)) }
-        areaPath.addPath(speedPath)
+        points.indices.forEach { i -> if (i == 0) linePath.moveTo(x(0), y(values[0])) else linePath.lineTo(x(i), y(values[i])) }
+        areaPath.addPath(linePath)
         areaPath.lineTo(x(points.lastIndex), bottom)
         areaPath.lineTo(x(0), bottom)
         areaPath.close()
-        area.shader = LinearGradient(0f, top, 0f, bottom, ColorUtils.setAlphaComponent(line.color, 90), ColorUtils.setAlphaComponent(line.color, 0), Shader.TileMode.CLAMP)
-
-        val heights = points.map { it.altitude }
-        if (heights.any { it != 0.0 }) {
-            val low = heights.min()
-            val span = max(heights.max() - low, 20.0)
-            points.indices.forEach { i ->
-                val y = bottom - ((bottom - top) * 0.6 * (heights[i] - low) / span).toFloat()
-                if (i == 0) altitudePath.moveTo(x(0), y) else altitudePath.lineTo(x(i), y)
-            }
-        }
+        area.shader = LinearGradient(0f, top, 0f, bottom, ColorUtils.setAlphaComponent(line.color, 80), ColorUtils.setAlphaComponent(line.color, 0), Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(canvas: Canvas) {
         if (points.size < 2) return
         for (part in 0..2) {
-            val value = topSpeed * part / 2.0
+            val value = low + (high - low) * part / 2
             canvas.drawLine(left, y(value), width.toFloat(), y(value), grid)
             canvas.drawText("${value.roundToInt()}", 0f, y(value) + dp(4f), labelPaint)
         }
         canvas.drawPath(areaPath, area)
-        canvas.drawPath(altitudePath, altitude)
-        canvas.drawPath(speedPath, line)
+        canvas.drawPath(linePath, line)
         if (selected in points.indices) {
             canvas.drawLine(x(selected), top, x(selected), bottom, cursor)
-            canvas.drawCircle(x(selected), y(points[selected].speedKmh), dp(5f), dot)
+            canvas.drawCircle(x(selected), y(values[selected]), dp(5f), dot)
         }
     }
 
-    @SuppressLint("ClickableViewAccessibility") // Reine Zusatzanzeige, die Werte stehen auch als Text daneben
+    @SuppressLint("ClickableViewAccessibility") // Reine Zusatzanzeige, die Eckwerte stehen auch als Text daneben
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (points.size < 2) return super.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 parent.requestDisallowInterceptTouchEvent(true)
-                selected = points.indices.minBy { kotlin.math.abs(x(it) - event.x) }
-                onSelect?.invoke(points[selected])
+                onSelect?.invoke(points.indices.minBy { abs(x(it) - event.x) })
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                selected = -1
-                onSelect?.invoke(null)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> onSelect?.invoke(-1)
+        }
+        return true
+    }
+}
+
+/** Tempo der letzten Minuten im Cockpit. */
+class SpeedTrailView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+    private val line = paint(accentColor(), dp(2f))
+    private val area = paint(ColorUtils.setAlphaComponent(accentColor(), 40))
+    private val base = paint(ContextCompat.getColor(context, R.color.outline), dp(1f))
+    private val path = Path()
+    private val areaPath = Path()
+    private var speeds: List<Float> = emptyList()
+
+    fun show(speeds: List<Float>) {
+        this.speeds = speeds
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val bottom = height - dp(1f)
+        canvas.drawLine(0f, bottom, width.toFloat(), bottom, base)
+        if (speeds.size < 2) return
+        val top = max(speeds.max(), 50f)
+        // Die Gegenwart steht rechts, die Kurve wächst nach links bis zur vollen Breite
+        val step = width.toFloat() / (SECONDS - 1)
+        val offset = width - (speeds.size - 1) * step
+        path.reset()
+        speeds.forEachIndexed { i, speed ->
+            val y = bottom - (bottom - dp(4f)) * speed / top
+            if (i == 0) path.moveTo(offset, y) else path.lineTo(offset + i * step, y)
+        }
+        areaPath.set(path)
+        areaPath.lineTo(width.toFloat(), bottom)
+        areaPath.lineTo(offset, bottom)
+        areaPath.close()
+        canvas.drawPath(areaPath, area)
+        canvas.drawPath(path, line)
+    }
+
+    private companion object {
+        const val SECONDS = 180
+    }
+}
+
+/** Beschleunigung als Punkt: oben Gas, unten Bremsen, seitlich Kurven. Ringe bei 0,25 und 0,5 G. */
+class GForceView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+    private val ring = paint(ContextCompat.getColor(context, R.color.outline), dp(1.5f))
+    private val cross = paint(ContextCompat.getColor(context, R.color.surface_high), dp(1f))
+    private val dot = paint(accentColor())
+    private val trail = paint(ColorUtils.setAlphaComponent(accentColor(), 70))
+    private val textPaint = textPaint(13f, R.color.text)
+    private val history = ArrayDeque<Pair<Float, Float>>()
+    private var now = 0f to 0f
+
+    fun show(lateral: Double, longitudinal: Double) {
+        // Sanft nachführen, sonst zittert der Punkt
+        now = now.first + (lateral.toFloat() - now.first) * 0.4f to now.second + (longitudinal.toFloat() - now.second) * 0.4f
+        history.addLast(now)
+        while (history.size > 12) history.removeFirst()
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val radius = min(width / 2f, (height - dp(20f)) / 2f) - dp(4f)
+        val cx = width / 2f
+        val cy = radius + dp(4f)
+        canvas.drawLine(cx - radius, cy, cx + radius, cy, cross)
+        canvas.drawLine(cx, cy - radius, cx, cy + radius, cross)
+        canvas.drawCircle(cx, cy, radius, ring)
+        canvas.drawCircle(cx, cy, radius / 2, ring)
+        fun place(g: Pair<Float, Float>): Pair<Float, Float> {
+            val length = hypot(g.first, g.second)
+            val scale = radius / FULL_G * if (length > FULL_G) FULL_G / length else 1f
+            return cx + g.first * scale to cy - g.second * scale
+        }
+        history.forEach { val (x, y) = place(it); canvas.drawCircle(x, y, dp(3.5f), trail) }
+        val (x, y) = place(now)
+        canvas.drawCircle(x, y, dp(7f), dot)
+        canvas.drawText("${TripFormat.decimal(hypot(now.first, now.second).toDouble(), 2)} G", cx, height - dp(3f), textPaint)
+    }
+
+    private companion object {
+        const val FULL_G = 0.5f
+    }
+}
+
+/** Ein Ganzes, aufgeteilt in Abschnitte. Namen und Werte stehen in der Liste darunter. */
+class SegmentBarView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+    private val fill = paint(0)
+    private val clip = Path()
+    private var parts: List<Pair<Int, Double>> = emptyList()
+
+    fun show(parts: List<Pair<Int, Double>>) {
+        this.parts = parts.filter { it.second > 0 }
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val total = parts.sumOf { it.second }
+        if (total <= 0) return
+        clip.reset()
+        clip.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), dp(4f), dp(4f), Path.Direction.CW)
+        canvas.clipPath(clip)
+        val gap = dp(2f)
+        val usable = width - gap * (parts.size - 1)
+        var x = 0f
+        for ((color, value) in parts) {
+            val w = (usable * value / total).toFloat()
+            fill.color = color
+            canvas.drawRect(x, 0f, x + w, height.toFloat(), fill)
+            x += w + gap
+        }
+    }
+}
+
+/** Wochentag gegen Uhrzeit. Je kräftiger die Farbe, desto mehr Kilometer. */
+class HeatmapView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
+    private val cell = paint(0)
+    private val empty = ContextCompat.getColor(context, R.color.surface_high)
+    private val labelPaint = textPaint(11f, R.color.text_muted)
+    private var values: Array<DoubleArray> = emptyArray()
+
+    fun show(values: Array<DoubleArray>) {
+        this.values = values
+        val best = values.indices.flatMap { d -> values[d].indices.map { h -> Triple(d, h, values[d][h]) } }.maxByOrNull { it.third }
+        contentDescription = if (best == null || best.third == 0.0) "Keine Fahrten" else "Meiste Kilometer: ${DAYS[best.first]} ab ${best.second * 3} Uhr"
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (values.isEmpty()) return
+        val left = dp(28f)
+        val bottom = height - dp(18f)
+        val columns = values[0].size
+        val w = (width - left) / columns
+        val h = bottom / values.size
+        val gap = dp(1.5f)
+        val highest = values.maxOf { it.max() }
+        for (day in values.indices) {
+            canvas.drawText(DAYS[day], dp(10f), h * day + h / 2 + dp(4f), labelPaint)
+            for (block in 0 until columns) {
+                val value = values[day][block]
+                cell.color = if (value <= 0) empty else ColorUtils.blendARGB(empty, accentColor(), (0.25 + 0.75 * value / highest).toFloat())
+                val x = left + w * block
+                canvas.drawRoundRect(x + gap, h * day + gap, x + w - gap, h * (day + 1) - gap, dp(4f), dp(4f), cell)
             }
         }
-        invalidate()
-        return true
+        for (block in 0 until columns step 2) canvas.drawText("${block * 3} Uhr", left + w * block + w / 2, height - dp(4f), labelPaint)
+    }
+
+    private companion object {
+        val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
     }
 }
 

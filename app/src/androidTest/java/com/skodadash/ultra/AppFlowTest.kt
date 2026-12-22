@@ -54,15 +54,16 @@ class AppFlowTest {
     @Test
     fun appStartsAndAllTabsOpen() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            onView(withId(R.id.connect)).check(matches(isDisplayed()))
+            onView(withId(R.id.screenTitle)).check(matches(withText("Übersicht")))
             openTab(R.id.nav_drive)
-            onView(withId(R.id.speedometer)).check(matches(isDisplayed()))
+            onView(withId(R.id.map)).check(matches(isDisplayed()))
+            onView(withId(R.id.tripButton)).perform(scrollTo()).check(matches(isDisplayed()))
             openTab(R.id.nav_trips)
             eventually("Hinweis ohne Fahrten") { onView(withId(R.id.emptyText)).check(matches(isDisplayed())) }
             openTab(R.id.nav_stats)
-            onView(withId(R.id.totalDistance)).check(matches(isDisplayed()))
+            onView(withId(R.id.total)).check(matches(isDisplayed()))
             openTab(R.id.nav_settings)
-            onView(withId(R.id.vin)).check(matches(isDisplayed()))
+            onView(withId(R.id.autoSwitch)).check(matches(isDisplayed()))
             openTab(R.id.nav_home)
             onView(withId(R.id.drive)).check(matches(isDisplayed()))
         }
@@ -76,8 +77,9 @@ class AppFlowTest {
                 waitUntil("Fahrt läuft") { TripService.isRunning }
                 gps.drive(seconds = 12, kmh = 50.0)
                 eventually("Cockpit zeigt die Fahrt") { onView(withId(R.id.tripButton)).check(matches(withText("Fahrt beenden"))) }
+                onView(withId(R.id.speedometer)).check(matches(isDisplayed()))
                 onView(withId(R.id.gpsQuality)).check(matches(withText(containsString("5 m"))))
-                onView(withId(R.id.tripButton)).perform(click())
+                onView(withId(R.id.tripButton)).perform(scrollTo(), click())
                 waitUntil("Fahrt beendet") { !TripService.isRunning }
 
                 val trip = TripStorage.get(app).getTrips().single()
@@ -97,8 +99,7 @@ class AppFlowTest {
         FakeGps().use { gps ->
             ActivityScenario.launch(MainActivity::class.java).use {
                 openTab(R.id.nav_drive)
-                eventually("Schalter bereit") { onView(withId(R.id.autoInfo)).check(matches(withText(containsString("km/h")))) }
-                onView(withId(R.id.autoSwitch)).perform(click())
+                onView(withId(R.id.autoSwitch)).perform(scrollTo(), click())
                 waitUntil("Erkennung läuft") { AutoTripService.isRunning }
 
                 InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -108,14 +109,14 @@ class AppFlowTest {
 
                 gps.drive(seconds = 20, kmh = 40.0)
                 waitUntil("Auto-Fahrt läuft") { TripService.isRunning && TripService.isAutoStarted }
-                gps.drive(seconds = 10, kmh = 40.0)
+                gps.drive(seconds = 25, kmh = 40.0)
                 TripControl.stopTrip(app)
                 waitUntil("Fahrt beendet") { !TripService.isRunning }
             }
         }
         val trip = TripStorage.get(app).getTrips().single()
         assertTrue(trip.isAuto)
-        assertTrue("Im Hintergrund kamen GPS-Daten an: ${trip.distanceMeters} m", trip.distanceMeters > 30)
+        assertTrue("Im Hintergrund kamen GPS-Daten an: ${trip.distanceMeters} m", trip.distanceMeters > 300)
     }
 
     @Test
@@ -123,8 +124,7 @@ class AppFlowTest {
         app.getSharedPreferences("hints", 0).edit().clear().commit()
         ActivityScenario.launch(MainActivity::class.java).use {
             openTab(R.id.nav_drive)
-            eventually("Schalter bereit") { onView(withId(R.id.autoInfo)).check(matches(withText(containsString("km/h")))) }
-            onView(withId(R.id.autoSwitch)).perform(click())
+            onView(withId(R.id.autoSwitch)).perform(scrollTo(), click())
             onView(withText("Nicht jetzt")).inRoot(isDialog()).perform(click())
             waitUntil("Erkennung läuft") { AutoTripService.isRunning }
         }

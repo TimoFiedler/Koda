@@ -87,7 +87,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             EngineType.ELECTRIC -> R.id.engineElectric
             EngineType.HYBRID -> R.id.engineHybrid
         })
-        ui.rateLimit.text = RateLimiter.get(requireContext()).statusText()
+        showSkoda(ui)
         ui.autoSwitch.isChecked = settings.getAutoTripEnabled()
         ui.threshold.check(when (settings.getAutoTripThreshold()) {
             10 -> R.id.threshold10
@@ -107,7 +107,24 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     )
 
     private fun listen(ui: FragmentSettingsBinding) {
+        ui.skoda.setOnClickListener {
+            ui.skodaForm.isVisible = !ui.skodaForm.isVisible
+            ui.skodaArrow.rotation = if (ui.skodaForm.isVisible) 90f else 0f
+        }
         ui.saveVehicle.setOnClickListener { lifecycleScope.launch { saveVehicle(ui) } }
+        ui.engine.addOnButtonCheckedListener { _, id, checked ->
+            if (checked) lifecycleScope.launch {
+                val engine = when (id) {
+                    R.id.engineElectric -> EngineType.ELECTRIC
+                    R.id.engineHybrid -> EngineType.HYBRID
+                    else -> EngineType.COMBUSTION
+                }
+                settings.saveEngineType(engine)
+                VehicleCache.get(requireContext()).engine = engine
+                SkodaWidgetProvider.updateAll(requireContext())
+                showCosts(ui)
+            }
+        }
         ui.autoSwitch.setOnCheckedChangeListener { _, checked -> lifecycleScope.launch { main.setAuto(checked) } }
         ui.threshold.addOnButtonCheckedListener { _, id, checked ->
             if (checked) lifecycleScope.launch {
@@ -154,34 +171,26 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
         ui.logout.setOnClickListener {
             MaterialAlertDialogBuilder(requireContext())
-                .setTitle("Abmelden")
-                .setMessage("API-Key, FIN und Einstellungen werden gelöscht. Sollen auch alle Fahrten gelöscht werden?")
-                .setPositiveButton("Fahrten behalten") { _, _ -> logout(deleteTrips = false) }
-                .setNeutralButton("Alles löschen") { _, _ -> logout(deleteTrips = true) }
+                .setTitle("Skoda trennen")
+                .setMessage("API-Key und FIN werden gelöscht. Deine Fahrten bleiben.")
+                .setPositiveButton("Trennen") { _, _ -> disconnect(ui) }
                 .setNegativeButton("Abbrechen", null)
                 .show()
         }
+    }
+
+    private suspend fun showSkoda(ui: FragmentSettingsBinding) {
+        val connected = settings.isConnected()
+        ui.skodaTitle.text = if (connected) "Skoda verbunden" else "Skoda verbinden"
+        ui.logout.isVisible = connected
+        ui.rateLimit.isVisible = connected
+        ui.rateLimit.text = RateLimiter.get(requireContext()).statusText()
     }
 
     private suspend fun saveVehicle(ui: FragmentSettingsBinding) {
         val context = requireContext()
         val vin = ui.vin.text.toString().trim().uppercase()
         val key = ui.apiKey.text.toString().trim()
-        val engine = when (ui.engine.checkedButtonId) {
-            R.id.engineElectric -> EngineType.ELECTRIC
-            R.id.engineHybrid -> EngineType.HYBRID
-            else -> EngineType.COMBUSTION
-        }
-        settings.saveCarModel(ui.model.text.toString().trim().ifEmpty { "Scala" })
-        settings.saveEngineType(engine)
-        VehicleCache.get(context).engine = engine
-        showCosts(ui)
-
-        // Modell und Antrieb gehen auch ohne Verbindung zum Auto
-        if (vin.isEmpty() && key.isEmpty() && !settings.isConnected()) {
-            main.toast("Gespeichert")
-            return
-        }
         if (key.length < 10 || vin.length < 10) {
             main.toast("Bitte FIN und API-Key vollständig eingeben")
             return
@@ -191,7 +200,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             if (vin != settings.getVin() || key != settings.getApiKey()) VehicleCache.get(context).clear()
             settings.saveApiKey(key)
             settings.saveVin(vin)
-            main.toast("Gespeichert")
+            settings.saveCarModel(ui.model.text.toString().trim().ifEmpty { "Skoda" })
+            showSkoda(ui)
+            main.toast("Verbunden")
         } catch (e: GeneralSecurityException) {
             Log.e(TAG, "Zugangsdaten nicht gespeichert", e)
             main.toast("Speichern fehlgeschlagen: Gerät kann nicht verschlüsseln")
@@ -218,12 +229,12 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             return
         }
         settings.saveCosts(CostSettings(values[0]!!, values[1]!!, values[2]!!, values[3]!!))
-        main.toast("Übernommen")
+        main.toast("Gespeichert")
     }
 
     private fun showCar(ui: FragmentSettingsBinding) {
         val name = BluetoothReceiver.carName(requireContext())
-        ui.bluetoothInfo.text = if (name.isEmpty()) "Startet, wenn sich das Handy mit dem Auto verbindet" else "Verbunden mit: $name"
+        ui.bluetoothInfo.text = name.ifEmpty { "Aus" }
     }
 
     @SuppressLint("MissingPermission") // Wird vor dem Aufruf geprüft
@@ -264,18 +275,15 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         }
     }
 
-    private fun logout(deleteTrips: Boolean) {
-        val context = requireContext().applicationContext
+    private fun disconnect(ui: FragmentSettingsBinding) {
         lifecycleScope.launch {
-            if (AutoTripService.isRunning) TripControl.stopAuto(context)
-            settings.clear()
-            VehicleCache.get(context).clear()
-            SkodaWidgetProvider.updateAll(context)
-            // Der Zähler für das API-Limit bleibt: Beim Server sind die Anfragen auch nicht vergessen
-            context.getSharedPreferences("settings_cache", 0).edit().clear().apply()
-            if (deleteTrips) storage.clearAll()
-            main.toast("Abgemeldet")
-            main.openTab(MainActivity.TAB_HOME)
+            settings.disconnect()
+            VehicleCache.get(requireContext()).clear()
+            SkodaWidgetProvider.updateAll(requireContext())
+            ui.vin.text = null
+            ui.apiKey.text = null
+            showSkoda(ui)
+            main.toast("Getrennt")
         }
     }
 

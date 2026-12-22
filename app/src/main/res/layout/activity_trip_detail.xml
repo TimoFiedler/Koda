@@ -8,9 +8,10 @@
     android:background="@color/background">
 
     <FrameLayout
+        android:id="@+id/mapBox"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="2">
+        android:layout_weight="1">
 
         <org.osmdroid.views.MapView
             android:id="@+id/map"
@@ -24,17 +25,52 @@
             style="@style/Widget.App.IconButton"
             app:icon="@drawable/ic_back"
             android:contentDescription="Zurück"
-            android:layout_margin="10dp" />
+            android:layout_margin="8dp" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/mapStyle"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            style="@style/Widget.App.IconButton"
-            app:icon="@drawable/ic_layers"
-            android:contentDescription="Kartenstil wechseln"
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
             android:layout_gravity="top|end"
-            android:layout_margin="10dp" />
+            android:layout_margin="8dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/mapFull"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                style="@style/Widget.App.IconButton"
+                app:icon="@drawable/ic_fullscreen"
+                android:contentDescription="Karte vergrößern" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/mapStyle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                style="@style/Widget.App.IconButton"
+                app:icon="@drawable/ic_layers"
+                android:contentDescription="Kartenstil wechseln"
+                android:layout_marginTop="6dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/mapNorth"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                style="@style/Widget.App.IconButton"
+                app:icon="@drawable/ic_compass"
+                android:contentDescription="Karte nach Norden drehen"
+                android:layout_marginTop="6dp"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/mapFit"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                style="@style/Widget.App.IconButton"
+                app:icon="@drawable/ic_route_fit"
+                android:contentDescription="Ganze Route zeigen"
+                android:layout_marginTop="6dp"
+                android:visibility="gone" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/mapInfo"
@@ -49,18 +85,6 @@
             android:layout_marginTop="14dp"
             android:visibility="gone" />
 
-        <LinearLayout
-            android:id="@+id/legend"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:background="@drawable/pill"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="6dp"
-            android:layout_gravity="bottom|start"
-            android:layout_margin="10dp" />
-
         <TextView
             android:id="@+id/attribution"
             android:layout_width="wrap_content"
@@ -73,9 +97,10 @@
     </FrameLayout>
 
     <androidx.core.widget.NestedScrollView
+        android:id="@+id/panel"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="3">
+        android:layout_weight="1">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -133,15 +158,6 @@
                             android:layout_weight="1"
                             app:tileIcon="@drawable/ic_time"
                             app:tileLabel="Dauer" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:layout_marginTop="18dp"
-                        android:baselineAligned="false"
-                        android:gravity="center_vertical">
 
                         <com.skodadash.ultra.StatTile
                             android:id="@+id/average"
@@ -150,14 +166,6 @@
                             android:layout_weight="1"
                             app:tileIcon="@drawable/ic_average"
                             app:tileLabel="Schnitt" />
-
-                        <com.skodadash.ultra.StatTile
-                            android:id="@+id/max"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_speed"
-                            app:tileLabel="Maximum" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -167,6 +175,14 @@
                         android:layout_marginTop="18dp"
                         android:baselineAligned="false"
                         android:gravity="center_vertical">
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/max"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_speed"
+                            app:tileLabel="Maximum" />
 
                         <com.skodadash.ultra.StatTile
                             android:id="@+id/standing"
@@ -177,12 +193,12 @@
                             app:tileLabel="Standzeit" />
 
                         <com.skodadash.ultra.StatTile
-                            android:id="@+id/ascent"
+                            android:id="@+id/cost"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_altitude"
-                            app:tileLabel="Bergauf" />
+                            app:tileIcon="@drawable/ic_money"
+                            app:tileLabel="Kosten" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -208,33 +224,86 @@
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:text="Tempo und Höhe"
+                            android:text="Tempo"
                             android:textAppearance="@style/Text.Section"
                             android:layout_weight="1" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/replay"
+                        <TextView
+                            android:id="@+id/speedInfo"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            style="@style/Widget.App.Button.Quiet"
-                            android:text="Abspielen"
+                            android:textAppearance="@style/Text.Value"
+                            android:textSize="17sp"
+                            android:layout_marginEnd="10dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/replay"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            style="@style/Widget.App.IconButton"
                             app:icon="@drawable/ic_play"
-                            app:iconGravity="textStart" />
+                            android:contentDescription="Fahrt abspielen" />
                     </LinearLayout>
 
-                    <TextView
-                        android:id="@+id/chartInfo"
+                    <com.skodadash.ultra.LineChartView
+                        android:id="@+id/speedChart"
+                        android:layout_width="match_parent"
+                        android:layout_height="130dp"
+                        android:layout_marginTop="8dp" />
+
+                    <com.skodadash.ultra.SegmentBarView
+                        android:id="@+id/speedBar"
+                        android:layout_width="match_parent"
+                        android:layout_height="14dp"
+                        android:layout_marginTop="14dp"
+                        android:layout_marginBottom="8dp" />
+
+                    <LinearLayout
+                        android:id="@+id/speedBands"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Mit dem Finger über die Kurve fahren"
-                        android:textAppearance="@style/Text.Muted"
-                        android:layout_marginTop="4dp" />
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
-                    <com.skodadash.ultra.TripChartView
-                        android:id="@+id/chart"
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/altitudeCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <LinearLayout
                         android:layout_width="match_parent"
-                        android:layout_height="170dp"
-                        android:layout_marginTop="10dp" />
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:text="Höhe"
+                            android:textAppearance="@style/Text.Section"
+                            android:layout_weight="1" />
+
+                        <TextView
+                            android:id="@+id/altitudeInfo"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:textAppearance="@style/Text.Value"
+                            android:textSize="17sp" />
+                    </LinearLayout>
+
+                    <com.skodadash.ultra.LineChartView
+                        android:id="@+id/altitudeChart"
+                        android:layout_width="match_parent"
+                        android:layout_height="110dp"
+                        android:layout_marginTop="8dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -249,12 +318,104 @@
                     android:orientation="vertical"
                     android:padding="18dp">
 
-                    <TextView
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Kategorie"
-                        android:textAppearance="@style/Text.Section"
-                        android:layout_marginBottom="8dp" />
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:text="Fahrstil"
+                            android:textAppearance="@style/Text.Section"
+                            android:layout_weight="1" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:layout_marginTop="14dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:baselineAligned="false"
+                            android:gravity="center_vertical">
+
+                            <com.skodadash.ultra.StatTile
+                                android:id="@+id/brakes"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                app:tileIcon="@drawable/ic_brake"
+                                app:tileLabel="Bremsen" />
+
+                            <com.skodadash.ultra.StatTile
+                                android:id="@+id/accelerations"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                app:tileIcon="@drawable/ic_accelerate"
+                                app:tileLabel="Beschleunigen" />
+
+                            <com.skodadash.ultra.StatTile
+                                android:id="@+id/curves"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                app:tileIcon="@drawable/ic_curve_right"
+                                app:tileLabel="Kurven" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:layout_marginTop="18dp"
+                            android:baselineAligned="false"
+                            android:gravity="center_vertical">
+
+                            <com.skodadash.ultra.StatTile
+                                android:id="@+id/maxBrake"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                app:tileIcon="@drawable/ic_brake"
+                                app:tileLabel="stärkste" />
+
+                            <com.skodadash.ultra.StatTile
+                                android:id="@+id/maxAccel"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                app:tileIcon="@drawable/ic_accelerate"
+                                app:tileLabel="stärkste" />
+
+                            <com.skodadash.ultra.StatTile
+                                android:id="@+id/maxG"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                app:tileIcon="@drawable/ic_gforce"
+                                app:tileLabel="Max. G" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="18dp">
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/categories"
@@ -289,7 +450,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         style="@style/Widget.App.Input"
-                        android:hint="Name der Fahrt"
+                        android:hint="Name"
                         android:layout_marginBottom="10dp">
 
                         <com.google.android.material.textfield.TextInputEditText
@@ -323,152 +484,6 @@
                         android:layout_height="wrap_content"
                         style="@style/Widget.App.Button.Quiet"
                         android:text="Speichern" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="18dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Kosten"
-                        android:textAppearance="@style/Text.Section"
-                        android:layout_marginBottom="14dp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:baselineAligned="false"
-                        android:gravity="center_vertical">
-
-                        <com.skodadash.ultra.StatTile
-                            android:id="@+id/cost"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_money"
-                            app:tileLabel="Geschätzt" />
-
-                        <com.skodadash.ultra.StatTile
-                            android:id="@+id/consumption"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_fuel"
-                            app:tileLabel="Verbrauch" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:layout_marginTop="18dp"
-                        android:baselineAligned="false"
-                        android:gravity="center_vertical">
-
-                        <com.skodadash.ultra.StatTile
-                            android:id="@+id/co2"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_co2"
-                            app:tileLabel="CO₂" />
-
-                        <com.skodadash.ultra.StatTile
-                            android:id="@+id/efficiency"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_trend"
-                            app:tileLabel="Fahrweise" />
-                    </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="18dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="Fahrstil"
-                        android:textAppearance="@style/Text.Section"
-                        android:layout_marginBottom="14dp" />
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:baselineAligned="false"
-                        android:gravity="center_vertical">
-
-                        <com.skodadash.ultra.StatTile
-                            android:id="@+id/score"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_trophy"
-                            app:tileLabel="Punkte" />
-
-                        <com.skodadash.ultra.StatTile
-                            android:id="@+id/style"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_gforce"
-                            app:tileLabel="Stil" />
-                    </LinearLayout>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:layout_marginTop="18dp"
-                        android:baselineAligned="false"
-                        android:gravity="center_vertical">
-
-                        <com.skodadash.ultra.StatTile
-                            android:id="@+id/maxBrake"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_brake"
-                            app:tileLabel="Max. Verzögerung" />
-
-                        <com.skodadash.ultra.StatTile
-                            android:id="@+id/maxAccel"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            app:tileIcon="@drawable/ic_trend"
-                            app:tileLabel="Max. Beschleunigung" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/behavior"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:textAppearance="@style/Text.Muted"
-                        android:layout_marginTop="16dp"
-                        android:lineSpacingExtra="4dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
