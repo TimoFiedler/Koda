@@ -7,11 +7,15 @@ package com.skodadash.ultra
 class AutoTripDetector(var thresholdKmh: Int) {
     enum class Action { NONE, START, STOP }
 
-    var status = "Auto aktiv - wartet ab $thresholdKmh km/h"
+    var status = "Bereit"
         private set
+
+    /** Die Messungen vor dem Start. Damit beginnt die Fahrt dort, wo das Auto losgefahren ist. */
+    val approach: List<GpsSample> get() = moving.toList()
+
+    private val moving = ArrayList<GpsSample>()
     private var driving = false
     private var startedAt = 0L
-    private var hits = 0
     private var lastMovingAt = 0L
 
     /** Übernimmt eine schon laufende Auto-Fahrt, etwa nach einem Neustart des Dienstes. */
@@ -22,10 +26,10 @@ class AutoTripDetector(var thresholdKmh: Int) {
         status = "Fahrt läuft"
     }
 
-    /** @param speedKmh vom GPS gemessen, null wenn es keine Geschwindigkeit liefert */
-    fun onSpeed(speedKmh: Double?, now: Long, tripRunning: Boolean): Action {
+    fun onSample(sample: GpsSample, tripRunning: Boolean, distance: DistanceFunction = ::haversineMeters): Action {
+        val now = sample.time
         syncWith(tripRunning, now)
-        if (speedKmh == null) return Action.NONE
+        val speedKmh = (sample.speedMs ?: return Action.NONE) * 3.6
 
         if (driving) {
             // Auch Stop-and-go unterhalb der Startschwelle ist Fahren
@@ -33,36 +37,47 @@ class AutoTripDetector(var thresholdKmh: Int) {
                 lastMovingAt = now
                 status = "Fahrt läuft - ${speedKmh.toInt()} km/h"
             } else {
-                status = "Langsam ${speedKmh.toInt()} km/h - stoppt nach 2 Min Stillstand"
+                status = "Fahrt läuft - steht"
             }
             return Action.NONE
         }
         if (tripRunning) {
-            hits = 0
-            status = "Manuelle Fahrt läuft"
+            moving.clear()
+            status = "Fahrt läuft"
             return Action.NONE
         }
-        if (speedKmh < thresholdKmh) {
-            hits = 0
-            status = waiting()
+        // Zu ungenau oder zu lange her heißt: von vorne anfangen
+        if (speedKmh < STANDING_BELOW_KMH || sample.accuracy > MAX_ACCURACY_M || moving.isNotEmpty() && now - moving.last().time > MAX_GAP_MS) moving.clear()
+        if (speedKmh >= STANDING_BELOW_KMH && sample.accuracy <= MAX_ACCURACY_M) moving.add(sample)
+        while (moving.size > MAX_APPROACH) moving.removeAt(0)
+        if (!isDriving(distance)) {
+            status = if (moving.isEmpty()) "Bereit" else "Bewegung erkannt"
             return Action.NONE
         }
-        hits++
-        if (hits < HITS_NEEDED) {
-            status = "Bewegung ${speedKmh.toInt()} km/h - Start in ${HITS_NEEDED - hits}"
-            return Action.NONE
-        }
-        hits = 0
         adopt(now)
         return Action.START
     }
 
-    /** Regelmäßig aufrufen: Im Stand kommen keine neuen GPS-Positionen. */
+    /**
+     * Tempo allein reicht nicht: Springt die Position im Haus, meldet das GPS kurz hohes Tempo. Ein Auto ist
+     * danach aber wirklich woanders, und zwar etwa so weit weg, wie es das Tempo erwarten lässt.
+     */
+    private fun isDriving(distance: DistanceFunction): Boolean {
+        if (moving.count { it.speedMs!! * 3.6 >= thresholdKmh } < HITS_NEEDED) return false
+        val first = moving.first()
+        val last = moving.last()
+        val straight = distance(first.lat, first.lon, last.lat, last.lon)
+        val expected = moving.zipWithNext { a, b -> (a.speedMs!! + b.speedMs!!) / 2 * (b.time - a.time) / 1000.0 }.sum()
+        return straight >= MIN_DISTANCE_M && straight >= 1.5 * last.accuracy && straight in expected * 0.4..expected * 2.0
+    }
+
+    /** Regelmäßig aufrufen: Im Stand kommen seltener GPS-Positionen. */
     fun onTick(now: Long, tripRunning: Boolean): Action {
         syncWith(tripRunning, now)
         if (!driving || !tripRunning || now - lastMovingAt <= STOP_AFTER_MS) return Action.NONE
         driving = false
-        status = "Steht 2 Min - Fahrt beendet - wartet wieder"
+        moving.clear()
+        status = "Bereit"
         return Action.STOP
     }
 
@@ -70,19 +85,32 @@ class AutoTripDetector(var thresholdKmh: Int) {
     private fun syncWith(tripRunning: Boolean, now: Long) {
         if (driving && !tripRunning && now - startedAt > START_GRACE_MS) {
             driving = false
-            hits = 0
-            status = waiting()
+            moving.clear()
+            status = "Bereit"
         }
     }
-
-    private fun waiting() = "Auto aktiv - wartet ab $thresholdKmh km/h"
 
     companion object {
         const val STANDING_BELOW_KMH = 5.0
         const val STOP_AFTER_MS = 120_000L
-        private const val HITS_NEEDED = 3
+        private const val HITS_NEEDED = 4
+        private const val MIN_DISTANCE_M = 40.0
+        private const val MAX_ACCURACY_M = 30f
+        private const val MAX_GAP_MS = 15_000L
+        private const val MAX_APPROACH = 60
 
         /** So lange darf der Fahrten-Dienst zum Starten brauchen. */
         private const val START_GRACE_MS = 5_000L
+
+        /**
+         * Wie oft gemessen wird. Steht das Handy lange still, genügt seltenes Nachsehen, denn der
+         * Bewegungssensor meldet sich von selbst.
+         */
+        fun intervalMs(moving: Boolean, sinceMotionMs: Long, hasMotionSensor: Boolean): Long = when {
+            moving -> 1_000
+            sinceMotionMs < 3 * 60_000 -> 3_000
+            hasMotionSensor -> 30_000
+            else -> 5_000
+        }
     }
 }

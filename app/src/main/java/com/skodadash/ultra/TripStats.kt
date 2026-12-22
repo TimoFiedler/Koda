@@ -21,13 +21,28 @@ class TripStats(val trips: List<TripData>) {
     /** Summe der gemessenen Werte, null wenn sie für keine Fahrt bekannt sind. */
     val standingMinutes: Long? = trips.mapNotNull { it.standingSec }.takeIf { it.isNotEmpty() }?.let { it.sum() / 60 }
     val stops: Int? = trips.mapNotNull { it.stopCount }.takeIf { it.isNotEmpty() }?.sum()
+    val hardBrakes: Int = events.count { it.type == "HARD_BRAKE" }
+    val accelerations: Int = events.count { it.type.contains("ACCEL") }
+    val curves: Int = leftCurves + rightCurves
+    val averageSpeedKmh: Double = trips.sumOf { it.durationSec }.let { if (it == 0L) 0.0 else totalKm / (it / 3600.0) }
 
-    val level: String = when {
-        totalScore >= 10000 -> "Legende"
-        totalScore >= 5000 -> "Meister"
-        totalScore >= 2500 -> "Profi"
-        totalScore >= 1000 -> "Fortgeschritten"
-        totalScore >= 300 -> "Geuebt"
-        else -> "Einsteiger"
+    /** Sekunden je Tempostufe, leer wenn für keine Fahrt bekannt. */
+    val speedBands: List<Int> = trips.map { it.speedBands }.filter { it.isNotEmpty() }
+        .reduceOrNull { a, b -> a.zip(b) { x, y -> x + y } }.orEmpty()
+
+    /** Kilometer je Wochentag (Montag zuerst) und Drei-Stunden-Block. */
+    val byWeekdayAndHour: Array<DoubleArray> = Array(7) { DoubleArray(8) }.also { grid ->
+        val calendar = java.util.Calendar.getInstance()
+        for (trip in trips) {
+            calendar.timeInMillis = trip.startTime
+            val day = (calendar.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+            grid[day][calendar.get(java.util.Calendar.HOUR_OF_DAY) / 3] += trip.distanceMeters / 1000
+        }
     }
+
+    /** Kilometer je Kategorie, die größte zuerst. Leer, solange nichts eingeordnet ist. */
+    val byCategory: List<Pair<TripCategory, Double>> = trips.groupBy { it.category }
+        .map { (category, group) -> category to group.sumOf { it.distanceMeters } / 1000 }
+        .sortedByDescending { it.second }
+        .takeIf { shares -> shares.any { it.first != TripCategory.NONE } }.orEmpty()
 }

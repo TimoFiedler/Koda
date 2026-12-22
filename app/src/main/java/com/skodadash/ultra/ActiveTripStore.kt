@@ -49,9 +49,10 @@ class ActiveTripStore(
     fun finishInto(storage: TripStorage): TripData? {
         val restored = load() ?: return null
         val trip = restored.recorder.finish(restored.savedAt)
-        storage.saveTrip(trip)
+        val real = TripQuality.isReal(trip)
+        if (real) storage.saveTrip(trip)
         clear()
-        return trip
+        return trip.takeIf { real }
     }
 
     companion object {

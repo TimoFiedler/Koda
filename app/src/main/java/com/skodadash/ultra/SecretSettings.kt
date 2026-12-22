@@ -41,6 +41,13 @@ class SecretSettings(
         }
     }
 
+    suspend fun remove(name: String) {
+        store.edit {
+            it.remove(encryptedKey(name))
+            it.remove(plainKey(name))
+        }
+    }
+
     private suspend fun migrate(name: String, plain: String): String {
         try {
             // Klartext erst entfernen, wenn der neue Wert nachweislich wieder lesbar ist

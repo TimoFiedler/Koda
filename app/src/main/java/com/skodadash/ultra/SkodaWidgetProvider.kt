@@ -100,17 +100,20 @@ class SkodaWidgetProvider : AppWidgetProvider() {
                 else -> 13f
             }
 
+            // Ohne verbundenen Skoda zeigt das Widget die Fahrten der letzten 7 Tage
+            val week = if (data == null) TripSummary.get(context).week() else null
+
             if (showName && layoutStyle != "minimal") {
                 views.setViewVisibility(R.id.tvWidgetTitle, View.VISIBLE)
-                views.setTextViewText(R.id.tvWidgetTitle, (data?.name ?: VehicleParser.DEFAULT_NAME).uppercase())
+                views.setTextViewText(R.id.tvWidgetTitle, (data?.name ?: "Fahrten").uppercase())
                 views.setTextColor(R.id.tvWidgetTitle, titleColor)
             } else {
                 views.setViewVisibility(R.id.tvWidgetTitle, View.GONE)
             }
 
-            if (showBattery && level.percent != null) {
+            if (showBattery && (week != null || level.percent != null)) {
                 views.setViewVisibility(R.id.tvWidgetBattery, View.VISIBLE)
-                val label = if (level.label == VehicleText.CHARGE_LEVEL) "${level.percent}%" else "${level.percent}% ${level.label}"
+                val label = if (week != null) TripFormat.distance(week.meters) else if (level.label == VehicleText.CHARGE_LEVEL) "${level.percent}%" else "${level.percent}% ${level.label}"
                 views.setTextViewText(R.id.tvWidgetBattery, label)
                 views.setTextColor(R.id.tvWidgetBattery, titleColor)
                 views.setFloat(R.id.tvWidgetBattery, "setTextSize", batteryTextSize)
@@ -118,9 +121,9 @@ class SkodaWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.tvWidgetBattery, View.GONE)
             }
 
-            if (showRange && data?.rangeKm != null && layoutStyle != "minimal") {
+            if (showRange && (week != null || data?.rangeKm != null) && layoutStyle != "minimal") {
                 views.setViewVisibility(R.id.tvWidgetRange, View.VISIBLE)
-                views.setTextViewText(R.id.tvWidgetRange, "${VehicleText.kilometers(data.rangeKm)} Reichweite")
+                views.setTextViewText(R.id.tvWidgetRange, if (week != null) "in 7 Tagen" else "${VehicleText.kilometers(data?.rangeKm)} Reichweite")
                 views.setTextColor(R.id.tvWidgetRange, secondaryColor)
                 views.setFloat(R.id.tvWidgetRange, "setTextSize", rangeTextSize)
             } else {
@@ -135,9 +138,9 @@ class SkodaWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.tvWidgetOdo, View.GONE)
             }
 
-            if (showLock && data != null && layoutStyle != "minimal") {
+            if (showLock && (data != null || week?.lastStart != null) && layoutStyle != "minimal") {
                 views.setViewVisibility(R.id.tvWidgetLock, View.VISIBLE)
-                views.setTextViewText(R.id.tvWidgetLock, VehicleText.lock(data.doorsLocked))
+                views.setTextViewText(R.id.tvWidgetLock, week?.lastStart?.let { TripFormat.dayAndClock(it) } ?: VehicleText.lock(data?.doorsLocked))
                 views.setTextColor(R.id.tvWidgetLock, secondaryColor)
             } else {
                 views.setViewVisibility(R.id.tvWidgetLock, View.GONE)

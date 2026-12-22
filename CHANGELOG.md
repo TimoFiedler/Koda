@@ -1,5 +1,32 @@
 # Changelog
 
+## 7.1.0 (Code 17)
+
+### Erkennung
+- Bremsen, Beschleunigen und Kurven kommen jetzt aus Beschleunigungssensor, Gyroskop und GPS zusammen. Die App
+  lernt während der Fahrt, wie das Handy im Auto steckt, und zählt jedes Manöver genau einmal.
+- Keine Fehlfahrten mehr: Eine automatische Fahrt beginnt erst, wenn das Auto wirklich vom Fleck kommt, und
+  zählt ab 300 m, eine von Hand gestartete ab 100 m. Alte Fehlfahrten verschwinden aus Liste und Statistik.
+- Die Fahrt beginnt dort, wo du losfährst, und nicht erst ein paar Sekunden später.
+- Höhe und Steigung mit dem Luftdrucksensor, falls das Handy einen hat.
+- Liegt das Handy still, misst die Automatik seltener und wird vom Bewegungssensor geweckt. Das spart Akku.
+
+### Karte
+- Drehen mit zwei Fingern, Vollbild, größere Schrift, Kompass- und Übersichtsknopf.
+- Im Cockpit frei verschiebbar, auf Knopfdruck folgt sie wieder. Auf Wunsch dreht sie sich in Fahrtrichtung.
+- Bremsen, Gas und Kurven mit eigenen Symbolen, Antippen zeigt Stärke und Tempo.
+
+### Cockpit und Statistik
+- Cockpit mit G-Anzeige, Tempoverlauf, Höhe, Steigung, Zählern und Querformat.
+- Statistik mit Tempostufen, Wochentag und Uhrzeit, Rekorden, Kategorien und umschaltbarem Diagramm.
+- Tempo und Höhe in getrennten Kurven.
+
+### Fahrtentracker ohne Skoda
+- Ohne API-Key ist die App ein reiner Fahrtentracker, auch das Widget zeigt dann Fahrten.
+
+### Entfernt
+- Automatische Namen wie „Abendfahrt, Kurzstrecke“, Erfolge, Punkte und erklärende Texte.
+
 ## 7.0.0 (Code 16)
 
 ### Genauere Ortung

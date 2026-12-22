@@ -15,8 +15,8 @@ object GpxWriter {
 
         append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         append("<gpx version=\"1.1\" creator=\"SkodaDash Vollversion\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v2\">\n")
-        append("  <metadata><name>${escape("Fahrt ${trip.id} - ${trip.getDrivingStyle()}")}</name>")
-        append("<desc>Score ${trip.score} - ${String.format(Locale.GERMANY, "%.1f km", trip.distanceMeters / 1000)}</desc></metadata>\n")
+        append("  <metadata><name>${escape(name)}</name>")
+        append("<desc>${String.format(Locale.GERMANY, "%.1f km", trip.distanceMeters / 1000)}</desc></metadata>\n")
         // Wegpunkte stehen im Schema vor dem Track
         for (e in trip.events) {
             append("  <wpt lat=\"${decimal(e.lat, 7)}\" lon=\"${decimal(e.lon, 7)}\"><time>${time(e.time)}</time>")

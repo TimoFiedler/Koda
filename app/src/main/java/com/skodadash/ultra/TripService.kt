@@ -16,7 +16,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +49,15 @@ class TripService : Service(), SensorEventListener, LocationListener {
 
         @Volatile
         var isAutoStarted = false
+            private set
+
+        /** Messungen, mit denen die Auto-Erkennung die Fahrt bemerkt hat. */
+        @Volatile
+        var approach: List<GpsSample> = emptyList()
+
+        /** Quer- und Längsbeschleunigung in G, öfter aktualisiert als [live]. */
+        @Volatile
+        var gNow: Pair<Double, Double> = 0.0 to 0.0
             private set
 
         private val liveTrip = MutableStateFlow<LiveTrip?>(null)
@@ -104,7 +115,11 @@ class TripService : Service(), SensorEventListener, LocationListener {
         if (recorder != null) return
         // Eine ältere, unterbrochene Fahrt zuerst sichern, sonst würde sie überschrieben
         finishInterrupted()
-        record(TripRecorder(System.currentTimeMillis(), auto, ActiveTripStore::androidDistance))
+        val lead = if (auto) approach else emptyList()
+        approach = emptyList()
+        val recorder = TripRecorder(lead.firstOrNull()?.time ?: System.currentTimeMillis(), auto, ActiveTripStore::androidDistance)
+        lead.forEach { recorder.onLocation(it) }
+        record(recorder)
     }
 
     private fun resumeTrip(startedAsForeground: Boolean) {
@@ -142,7 +157,7 @@ class TripService : Service(), SensorEventListener, LocationListener {
             Log.e(TAG, "Gerät hat kein GPS", e)
             showError("Keine GPS-Daten: Gerät hat kein GPS")
         }
-        for (type in listOf(Sensor.TYPE_GRAVITY, Sensor.TYPE_LINEAR_ACCELERATION)) {
+        for (type in listOf(Sensor.TYPE_GRAVITY, Sensor.TYPE_LINEAR_ACCELERATION, Sensor.TYPE_GYROSCOPE, Sensor.TYPE_PRESSURE)) {
             sensorManager.getDefaultSensor(type)?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
         }
         liveTrip.value = newRecorder.live()
@@ -156,12 +171,16 @@ class TripService : Service(), SensorEventListener, LocationListener {
             return
         }
         stopSensors()
+        current.closeManeuvers()
         val now = System.currentTimeMillis()
         val trip = if (parked) current.finishWhenParked(now) else current.finish(now)
+        val real = TripQuality.isReal(trip)
+        if (!real && !trip.isAuto) Toast.makeText(this, "Zu kurz, nicht gespeichert", Toast.LENGTH_SHORT).show()
         try {
             writer.submit {
-                TripStorage.get(this).saveTrip(trip)
+                if (real) TripStorage.get(this).saveTrip(trip)
                 activeTrip.clear()
+                if (real) TripSummary.update(this, TripStorage.get(this).getTrips())
             }.get()
         } catch (e: ExecutionException) {
             // Der Zwischenstand bleibt liegen und wird beim nächsten Öffnen erneut gespeichert
@@ -251,13 +270,17 @@ class TripService : Service(), SensorEventListener, LocationListener {
     @Deprecated("Wird nur bis Android 9 aufgerufen")
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
 
-    private var gravity: FloatArray? = null
-
     override fun onSensorChanged(event: SensorEvent) {
+        val current = recorder ?: return
+        val time = System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - event.timestamp).coerceAtLeast(0) / 1_000_000
+        val v = event.values
         when (event.sensor.type) {
-            Sensor.TYPE_GRAVITY -> gravity = event.values.clone()
-            Sensor.TYPE_LINEAR_ACCELERATION -> recorder?.onAcceleration(event.values[0], event.values[1], event.values[2], gravity)
+            Sensor.TYPE_GRAVITY -> current.onGravity(v[0], v[1], v[2])
+            Sensor.TYPE_LINEAR_ACCELERATION -> current.onLinearAcceleration(v[0], v[1], v[2], time)
+            Sensor.TYPE_GYROSCOPE -> current.onGyroscope(v[0], v[1], v[2], time)
+            Sensor.TYPE_PRESSURE -> current.onPressure(v[0])
         }
+        gNow = current.gNow()
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

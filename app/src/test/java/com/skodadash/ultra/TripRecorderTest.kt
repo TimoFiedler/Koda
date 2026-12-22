@@ -60,22 +60,10 @@ class TripRecorderTest {
             recorder.onLocation(sample(i, lat = lat, kmh = kmh))
             lat += kmh / 3.6 / 111_195
         }
+        recorder.closeManeuvers()
         val trip = recorder.finish(start + 10_000)
         assertEquals(listOf("HARD_BRAKE"), trip.events.map { it.type })
         assertEquals(4.7, trip.maxBrake, 0.3)
-    }
-
-    @Test
-    fun `G-Kraft zählt nur in der Fahrbahnebene, egal wie das Handy steckt`() {
-        fun maxG(x: Float, y: Float, z: Float, gravity: FloatArray) = TripRecorder(start, false).drive(0..5).run {
-            repeat(100) { onAcceleration(x, y, z, gravity) }
-            finish(start + 6_000).maxG
-        }
-        // Bremsen mit 4,9 m/s², Handy flach und Handy senkrecht
-        assertEquals(0.5, maxG(0f, -4.905f, 0f, floatArrayOf(0f, 0f, 9.81f)), 0.01)
-        assertEquals(0.5, maxG(0f, 0f, -4.905f, floatArrayOf(0f, 9.81f, 0f)), 0.01)
-        // Schlagloch, geht nur nach oben und unten
-        assertEquals(0.0, maxG(0f, 0f, 15f, floatArrayOf(0f, 0f, 9.81f)), 0.01)
     }
 
     @Test
@@ -95,7 +83,7 @@ class TripRecorderTest {
 
     @Test
     fun `Zwischenstand setzt die Fahrt nahtlos fort`() {
-        val whole = TripRecorder(start, true).drive(0..3_000).apply { onAcceleration(0f, -20f, 0f, null) }
+        val whole = TripRecorder(start, true).drive(0..3_000)
         val json = JSONObject(whole.toJson(start + 3_000_000).toString())
         val restored = TripRecorder.fromJson(json)
 
@@ -138,5 +126,38 @@ class TripRecorderTest {
         assertTrue(ActiveTripStore.canResume(savedAt = start, now = start + 60_000))
         assertEquals(false, ActiveTripStore.canResume(savedAt = start, now = start + 3_600_000))
         assertEquals(false, ActiveTripStore.canResume(savedAt = start, now = start - 1))
+    }
+
+    @Test
+    fun `Tempostufen summieren sich zur Fahrzeit`() {
+        val trip = TripRecorder(start, false).drive(0..100).finish(start + 100_000)
+        assertEquals(100, trip.speedBands.sum())
+        assertEquals("40 km/h liegt in der zweiten Stufe", 100, trip.speedBands[1])
+    }
+
+    @Test
+    fun `Luftdruck glättet die Höhe und liefert die Steigung`() {
+        val heights = AltitudeEstimator()
+        val random = java.util.Random(4)
+        // 1 km mit 5 Prozent Steigung, das GPS schwankt um 8 m
+        for (i in 0..100) {
+            val real = 200 + i * 0.5
+            val pressure = 1013.25 * Math.pow(1 - real / 44_330.0, 5.255)
+            repeat(5) { heights.onPressure(pressure.toFloat()) }
+            heights.onGps(real + random.nextGaussian() * 8, i * 10.0)
+        }
+        assertEquals(250.0, heights.altitude!!, 4.0)
+        assertEquals(5.0, heights.slopePercent!!, 1.0)
+        assertNull("ohne Drucksensor keine Steigung", AltitudeEstimator().apply { onGps(100.0, 0.0); onGps(150.0, 500.0) }.slopePercent)
+    }
+
+    @Test
+    fun `zu kurze Aufzeichnung wird verworfen, auch nach einem Abbruch`() {
+        val file = File(temp.root, "active_trip.json")
+        val storage = TripStorage(File(temp.root, "trips"))
+        ActiveTripStore(file).save(TripRecorder(start, true).drive(0..5).toJson(start + 10_000).toString())
+        assertNull(ActiveTripStore(file).finishInto(storage))
+        assertTrue(storage.getTrips().isEmpty())
+        assertEquals(false, file.exists())
     }
 }

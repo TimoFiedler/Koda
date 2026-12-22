@@ -11,8 +11,8 @@ android {
         applicationId = "com.skodadash.ultra"
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
-        versionName = "7.0.0"
+        versionCode = 17
+        versionName = "7.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

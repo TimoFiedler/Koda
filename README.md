@@ -1,12 +1,12 @@
 # SkodaDash
 
-Android-App für Skoda-Fahrzeuge: Fahrzeugdaten auf einen Blick, Fahrten per GPS aufzeichnen und ein
-Widget für den Startbildschirm. Privates Projekt, keine offizielle App von Škoda.
+Fahrtentracker für Android mit Cockpit, Karte und Statistik. Mit einem Skoda und API-Key kommen Tank,
+Reichweite und Verriegelung dazu. Privates Projekt, keine offizielle App von Škoda.
 
-- **Start:** Tank oder Akku, Reichweite, Kilometerstand, Verriegelung, Parkplatz und Wochenübersicht
-- **Cockpit:** Live-Karte mit Tacho, Strecke, Dauer und GPS-Qualität
+- **Start:** heutige Fahrten, Woche und Parkplatz, mit Skoda auch Tank oder Akku, Reichweite und Türen
+- **Cockpit:** drehbare Live-Karte, Tacho, G-Anzeige, Höhe und Steigung
 - **Fahrten:** Suche, Kategorien, nach Tempo gefärbte Route, Tempo- und Höhenkurve, GPX und CSV
-- **Statistik:** Woche, Monat, Jahr und gesamt, mit Kosten, Fahrstil und Erfolgen
+- **Statistik:** Woche, Monat, Jahr und gesamt, mit Tempostufen, Rekorden, Fahrstil und Kosten
 - **Automatik:** Start per GPS ab 10, 15 oder 25 km/h oder per Bluetooth-Verbindung zum Auto
 - **Widget:** Inhalte, Schriftgröße und Farben einstellbar, pro Widget getrennt
 
@@ -17,8 +17,8 @@ Widget für den Startbildschirm. Privates Projekt, keine offizielle App von Ško
 1. APK installieren: neueste Version unter [Releases](https://github.com/TimoFiedler/Koda/releases/latest).
    Beim Umstieg von einer älteren Version zuerst „Updates und Signatur“ lesen.
 2. In der MySkoda App unter Profil → Einstellungen → Drittanbieter-Zugriff einen API-Key erstellen.
-3. In SkodaDash unter **Profil** API-Key und FIN eingeben und den Antrieb wählen. Fahrten aufzeichnen geht
-   auch ohne.
+3. In SkodaDash unter **Profil → Skoda verbinden** API-Key und FIN eingeben. Ohne geht alles außer den
+   Fahrzeugdaten.
 4. Standort **genau** freigeben. Für die Auto-Erkennung nach einem Handy-Neustart zusätzlich
    „Immer zulassen“, die App fragt beim Einschalten danach.
 
@@ -26,7 +26,10 @@ Widget für den Startbildschirm. Privates Projekt, keine offizielle App von Ško
 
 - **API-Limit:** höchstens 20 Anfragen pro Stunde. Die App ruft nur ab, wenn die Daten älter als
   15 Minuten sind oder du oben rechts aktualisierst. Jede Anfrage zählt, auch eine fehlgeschlagene.
-- **Auto-Erkennung:** Start nach drei GPS-Messungen über der Schwelle, Ende nach 2 Minuten Stillstand.
+- **Auto-Erkennung:** Start, sobald das Auto über der Schwelle wirklich 40 m weiter ist, Ende nach 2 Minuten
+  Stillstand. Automatische Fahrten unter 300 m und manuelle unter 100 m werden nicht gespeichert.
+- **Bremsen, Gas, Kurven:** Das Handy darf stecken, wie es will. Nach drei bis vier normalen Brems- oder
+  Anfahrvorgängen kennt die App seine Lage, bis dahin genügt das GPS.
 - **Abbruch:** Eine laufende Fahrt wird alle 10 Sekunden zwischengespeichert. Beendet Android die App,
   läuft die Fahrt weiter oder wird beim nächsten Öffnen gesichert.
 - **Messung:** Ein Kalman-Filter glättet die Positionen, die Strecke kommt aus Tempo mal Zeit. Messungen mit
@@ -114,11 +117,11 @@ sh scripts/emulator-test.sh    # Tests auf einem laufenden Emulator, schaltet de
 | Bereich | Dateien |
 |---|---|
 | API | `SkodaApi`, `VehicleParser`, `RateLimiter`, `VehicleRepository`, `VehicleCache` |
-| Fahrt aufzeichnen | `TripService` (Android), `TripRecorder` (Rechnen), `PositionFilter`, `ManeuverDetector`, `LocationSource` |
+| Fahrt aufzeichnen | `TripService` (Android), `TripRecorder` (Rechnen), `PositionFilter`, `MotionFusion`, `AltitudeEstimator`, `LocationSource` |
 | Zwischenstand | `ActiveTripStore` |
 | Automatik | `AutoTripService`, `AutoTripDetector`, `BluetoothReceiver`, `BluetoothTrigger`, `BootReceiver` |
 | Fahrten speichern | `TripStorage` (auch Sicherung), `TripJson` |
-| Auswertung | `TripStats`, `StatsPeriod`, `CostCalculator`, `Achievements`, `CsvWriter`, `GpxWriter` |
+| Auswertung | `TripStats`, `StatsPeriod`, `CostCalculator`, `CsvWriter`, `GpxWriter` |
 | Oberfläche | `MainActivity`, `*Fragment`, `TripDetailActivity`, `Charts`, `TripMap` |
 | Einstellungen | `SettingsRepository`, `SecretSettings`, `SecretCipher`, `Accent` |
 

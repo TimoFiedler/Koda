@@ -5,8 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -72,28 +72,54 @@ class TripDetailActivity : AppCompatActivity() {
     }
 
     private fun showMap() {
+        map.following = false
         map.showRoute(trip.points)
-        trip.events.filter { it.type.startsWith("HARD") || it.type.startsWith("SHARP") }.forEach { event ->
-            map.addMarker(event.lat, event.lon, R.drawable.marker_event) { showInfo("${eventName(event.type)}: ${TripFormat.decimal(abs(event.value))} m/s² bei ${event.speedKmh.toInt()} km/h") }
+        trip.events.forEach { event ->
+            val (icon, name) = when {
+                event.type.endsWith("BRAKE") -> R.drawable.marker_brake to "Bremsen"
+                event.type.endsWith("ACCEL") -> R.drawable.marker_accelerate to "Beschleunigen"
+                event.type.endsWith("CORNER") -> R.drawable.marker_curve to if (event.value < 0) "Linkskurve" else "Rechtskurve"
+                else -> return@forEach
+            }
+            map.addMarker(event.lat, event.lon, icon) { showInfo("$name · ${Strength.format(abs(event.value))} · ${event.speedKmh.toInt()} km/h") }
         }
         trip.points.firstOrNull()?.let { map.addMarker(it.lat, it.lon, R.drawable.marker_start) { showInfo("Start ${TripFormat.clock(trip.startTime)}") } }
         trip.points.lastOrNull()?.let { map.addMarker(it.lat, it.lon, R.drawable.marker_end) { showInfo("Ziel ${TripFormat.clock(it.time)}") } }
         map.fit(trip.points)
-        if (trip.points.isEmpty()) showInfo("Zu dieser Fahrt gibt es keine Route")
+        if (trip.points.isEmpty()) showInfo("Keine Route")
 
-        ui.legend.isVisible = trip.points.size > 1
-        SpeedColor.STEPS.forEach { step ->
-            ui.legend.addView(TextView(this).apply {
-                text = step.label
-                textSize = 11f
-                setTextColor(step.color)
-                setPadding(dp(4f).toInt(), 0, dp(4f).toInt(), 0)
-            })
+        map.onTouched = {
+            showInfo(null)
+            ui.mapFit.isVisible = true
+            ui.mapNorth.isVisible = map.isRotated
         }
         ui.mapStyle.setOnClickListener {
-            map.style = MapStyle.entries[(map.style.ordinal + 1) % MapStyle.entries.size]
-            ui.attribution.text = if (map.style == MapStyle.SATELLITE) "© Esri" else "© OpenStreetMap"
+            map.nextStyle()
+            ui.attribution.text = map.attribution
         }
+        ui.mapNorth.setOnClickListener {
+            map.faceNorth()
+            ui.mapNorth.isVisible = false
+        }
+        ui.mapFit.setOnClickListener {
+            map.fit(trip.points)
+            ui.mapFit.isVisible = false
+            ui.mapNorth.isVisible = false
+        }
+        ui.mapFull.setOnClickListener { setFullscreen(ui.panel.isVisible) }
+        onBackPressedDispatcher.addCallback(this, leaveFullscreen)
+    }
+
+    private val leaveFullscreen = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = setFullscreen(false)
+    }
+
+    private fun setFullscreen(full: Boolean) {
+        ui.panel.isVisible = !full
+        ui.mapFull.setIconResource(if (full) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen)
+        leaveFullscreen.isEnabled = full
+        // Hat der Nutzer die Karte noch nicht selbst bewegt, die Route neu einpassen
+        if (!ui.mapFit.isVisible) map.fit(trip.points)
     }
 
     private fun showInfo(text: String?) {
@@ -102,11 +128,10 @@ class TripDetailActivity : AppCompatActivity() {
     }
 
     private fun showTitle() {
-        ui.title.text = trip.customName.ifEmpty { StatsHelper.suggestTripName(trip) }
+        ui.title.text = TripFormat.title(trip)
         ui.subtitle.text = listOfNotNull(
             TripFormat.date(trip.startTime),
-            TripFormat.clock(trip.startTime) + trip.endTime?.let { " – ${TripFormat.clock(it)}" }.orEmpty(),
-            if (trip.isAuto) "automatisch" else "manuell"
+            TripFormat.clock(trip.startTime) + trip.endTime?.let { " – ${TripFormat.clock(it)}" }.orEmpty()
         ).joinToString(" · ")
     }
 
@@ -117,24 +142,17 @@ class TripDetailActivity : AppCompatActivity() {
         ui.average.value = "${trip.avgSpeedKmh.roundToInt()} km/h"
         ui.max.value = "${trip.maxSpeedKmh.roundToInt()} km/h"
         ui.standing.value = trip.standingSec?.let(TripFormat::duration) ?: VehicleText.UNKNOWN
-        ui.ascent.value = Elevation.ascent(trip.points)?.let { "${it.roundToInt()} m" } ?: VehicleText.UNKNOWN
 
         val settings = SettingsRepository(applicationContext)
-        val engine = settings.getEngineType()
-        val cost = CostCalculator.calculate(trip, engine, settings.getCosts())
-        ui.cost.value = TripFormat.euro(cost.costEuro)
-        ui.consumption.value = listOfNotNull(
-            "${TripFormat.decimal(cost.fuelLiters, 2)} L".takeIf { engine != EngineType.ELECTRIC },
-            "${TripFormat.decimal(cost.kwh)} kWh".takeIf { engine != EngineType.COMBUSTION }
-        ).joinToString(" + ")
-        ui.co2.value = "${TripFormat.decimal(cost.co2Kg)} kg"
-        ui.efficiency.value = cost.efficiency
+        ui.cost.value = TripFormat.euro(CostCalculator.calculate(trip, settings.getEngineType(), settings.getCosts()).costEuro)
 
-        ui.score.value = "${trip.score}"
-        ui.style.value = trip.getDrivingStyle()
-        ui.maxBrake.value = "${TripFormat.decimal(trip.maxBrake)} m/s²"
-        ui.maxAccel.value = "${TripFormat.decimal(trip.maxAccel)} m/s²"
-        ui.behavior.text = StatsHelper.getDrivingBehavior(trip).entries.joinToString("\n") { "${it.key}: ${it.value}" }
+        val stats = TripStats(listOf(trip))
+        ui.brakes.value = "${stats.brakes}"
+        ui.accelerations.value = "${stats.accelerations}"
+        ui.curves.value = "${stats.curves}"
+        ui.maxBrake.value = Strength.format(trip.maxBrake)
+        ui.maxAccel.value = Strength.format(trip.maxAccel)
+        ui.maxG.value = "${TripFormat.decimal(trip.maxG, 2)} G"
 
         ui.name.setText(trip.customName)
         ui.notes.setText(trip.notes)
@@ -148,43 +166,49 @@ class TripDetailActivity : AppCompatActivity() {
 
     private fun showChart() {
         ui.chartCard.isVisible = trip.points.size > 1
-        ui.chart.show(trip.points)
-        ui.chart.onSelect = { point ->
+        ui.speedChart.show(trip.points, step = 20, fromZero = true) { it.speedKmh }
+        ui.speedBar.isVisible = trip.speedBands.isNotEmpty()
+        ui.speedBar.showBands(trip.speedBands)
+        ui.speedBands.showBands(trip.speedBands)
+        // Punkte ohne Höhe würden die Kurve auf null ziehen
+        val withAltitude = trip.points.size > 1 && trip.points.all { it.altitude != 0.0 }
+        ui.altitudeCard.isVisible = withAltitude
+        if (withAltitude) ui.altitudeChart.show(trip.points, step = 10, fromZero = false) { it.altitude }
+        for (chart in listOf(ui.speedChart, ui.altitudeChart)) chart.onSelect = { index ->
             replay?.cancel()
-            showPoint(point)
+            select(index)
         }
+        select(-1)
         ui.replay.setOnClickListener { if (replay?.isActive == true) replay?.cancel() else startReplay() }
     }
 
-    private fun showPoint(point: TripPoint?) {
+    /** Zeigt eine Stelle in beiden Kurven und auf der Karte, -1 hebt die Auswahl auf. */
+    private fun select(index: Int) {
+        ui.speedChart.select(index)
+        ui.altitudeChart.select(index)
+        val point = trip.points.getOrNull(index)
         if (point == null) {
             map.hidePosition()
-            ui.chartInfo.text = "Mit dem Finger über die Kurve fahren"
+            ui.speedInfo.text = null
+            ui.altitudeInfo.text = Elevation.ascent(trip.points)?.let { "↑ ${it.roundToInt()} m" }
             return
         }
-        map.showPosition(point.lat, point.lon, follow = false)
-        ui.chartInfo.text = listOfNotNull(
-            TripFormat.clock(point.time),
-            "${point.speedKmh.roundToInt()} km/h",
-            "${point.altitude.roundToInt()} m Höhe".takeIf { point.altitude != 0.0 }
-        ).joinToString(" · ")
+        map.showPosition(point.lat, point.lon)
+        ui.speedInfo.text = "${TripFormat.clock(point.time)} · ${point.speedKmh.roundToInt()} km/h"
+        ui.altitudeInfo.text = "${point.altitude.roundToInt()} m"
     }
 
     private fun startReplay() {
         val indices = TrackThinner.thin(trip.points.indices.toList(), REPLAY_STEPS)
-        ui.replay.text = "Stopp"
         ui.replay.setIconResource(R.drawable.ic_stop)
         replay = lifecycleScope.launch {
             try {
                 for (index in indices) {
-                    ui.chart.select(index)
-                    showPoint(trip.points[index])
+                    select(index)
                     delay(REPLAY_STEP_MS)
                 }
             } finally {
-                ui.chart.select(-1)
-                showPoint(null)
-                ui.replay.text = "Abspielen"
+                select(-1)
                 ui.replay.setIconResource(R.drawable.ic_play)
             }
         }
@@ -224,7 +248,7 @@ class TripDetailActivity : AppCompatActivity() {
         }
         ui.share.setOnClickListener {
             val text = "${ui.title.text}: ${TripFormat.distance(trip.distanceMeters)} in ${TripFormat.duration(trip.durationSec)}, " +
-                "Schnitt ${trip.avgSpeedKmh.roundToInt()} km/h, ${trip.score} Punkte"
+                "Schnitt ${trip.avgSpeedKmh.roundToInt()} km/h"
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Teilen"))
         }
         ui.delete.setOnClickListener {
@@ -251,14 +275,6 @@ class TripDetailActivity : AppCompatActivity() {
         return saved
     }
 
-    private fun eventName(type: String) = when (type) {
-        "HARD_BRAKE" -> "Starke Bremsung"
-        "HARD_ACCEL" -> "Starkes Beschleunigen"
-        "SHARP_CORNER" -> "Schnelle Kurve"
-        else -> type
-    }
-
-    private fun dp(value: Float) = ui.root.dp(value)
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     override fun onResume() {
@@ -273,7 +289,7 @@ class TripDetailActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        ui.map.onDetach()
+        map.close()
         super.onDestroy()
     }
 }
