@@ -1,7 +1,9 @@
 package com.skodadash.ultra
 
+import android.content.Context
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -14,6 +16,9 @@ class VehicleRepository(
     private val fetch: suspend () -> VehicleData
 ) {
     private val mutex = Mutex()
+
+    /** Ein Abruf läuft gerade, eventuell noch von der Ansicht vor dem Drehen. */
+    val isBusy: Boolean get() = mutex.isLocked
 
     fun cached(): VehicleSnapshot? = cache.load()
 
@@ -33,12 +38,25 @@ class VehicleRepository(
     suspend fun refresh(force: Boolean): VehicleSnapshot? = mutex.withLock {
         if (!needsRefresh(force)) return null
         cache.lastAttemptAt = clock()
-        val data = withContext(dispatcher) { fetch() }
-        VehicleSnapshot(data, clock()).also(cache::save)
+        // Wer die Ansicht verlässt oder das Handy dreht, soll die schon gezählte Anfrage nicht verlieren
+        withContext(NonCancellable + dispatcher) {
+            VehicleSnapshot(fetch(), clock()).also(cache::save)
+        }
     }
 
     companion object {
         const val MAX_AGE_MS = 15 * 60_000L
         const val RETRY_PAUSE_MS = 5 * 60_000L
+
+        @Volatile
+        private var instance: VehicleRepository? = null
+
+        fun get(context: Context): VehicleRepository = instance ?: synchronized(this) {
+            val app = context.applicationContext
+            instance ?: VehicleRepository(VehicleCache.get(app)) {
+                val settings = SettingsRepository(app)
+                SkodaApi(RateLimiter.get(app)).fetchVehicle(settings.getApiKey(), settings.getVin())
+            }.also { instance = it }
+        }
     }
 }

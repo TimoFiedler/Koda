@@ -1,6 +1,9 @@
 package com.skodadash.ultra
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,5 +106,19 @@ class SkodaApiTest {
         repository().refresh(force = true)
         runCatching { repository { throw ApiException("weg") }.refresh(force = true) }
         assertEquals(100.0, repository().cached()!!.data.rangeKm!!, 0.0)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `Drehen während des Abrufs verliert die Antwort nicht`() = runTest {
+        val answer = CompletableDeferred<VehicleData>()
+        val repository = VehicleRepository(cache, { now }, Dispatchers.Unconfined) { answer.await() }
+        val oldScreen = launch { repository.refresh(force = false) }
+        testScheduler.runCurrent()
+        assertTrue(repository.isBusy)
+        oldScreen.cancel()
+        answer.complete(VehicleData("Test", rangeKm = 77.0))
+        oldScreen.join()
+        assertEquals(77.0, repository.cached()!!.data.rangeKm!!, 0.0)
     }
 }

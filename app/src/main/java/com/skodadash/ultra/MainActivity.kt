@@ -81,8 +81,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         settings = SettingsRepository(this@MainActivity)
-        val api = SkodaApi(RateLimiter.get(this))
-        vehicles = VehicleRepository(VehicleCache.get(this)) { api.fetchVehicle(settings.getApiKey(), settings.getVin()) }
+        vehicles = VehicleRepository.get(this)
 
         lifecycleScope.launch {
             applyCustomColors()
@@ -98,6 +97,8 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { recoverInterruptedTrip() }
 
         lifecycleScope.launch {
+            // Das Widget liest den Antrieb aus dem Zwischenspeicher
+            VehicleCache.get(this@MainActivity).engine = settings.getEngineType()
             val apiKey = settings.getApiKey()
             val vin = settings.getVin()
             if (apiKey.isEmpty() || vin.isEmpty()) {
@@ -393,7 +394,7 @@ class MainActivity : AppCompatActivity() {
                     tvStatus.text = "Keine Daten"
                     return@launch
                 }
-                if (!vehicles.needsRefresh(force)) return@launch
+                if (!vehicles.needsRefresh(force) && !vehicles.isBusy) return@launch
                 tvStatus.text = "Aktualisiere"
                 btnRefresh.isEnabled = false
                 try {

@@ -62,7 +62,14 @@ class RateLimiter(private val store: KeyValueStore, private val clock: () -> Lon
         private const val KEY_REQUESTS = "requests"
         private const val KEY_BLOCKED_UNTIL = "blocked_until"
 
-        fun get(context: Context) =
-            RateLimiter(PrefsStore(context.applicationContext.getSharedPreferences("rate_limit", Context.MODE_PRIVATE)))
+        @Volatile
+        private var instance: RateLimiter? = null
+
+        /** Eine gemeinsame Instanz, sonst schützt @Synchronized nicht vor gleichzeitigem Zählen. */
+        fun get(context: Context): RateLimiter = instance ?: synchronized(this) {
+            instance ?: RateLimiter(
+                PrefsStore(context.applicationContext.getSharedPreferences("rate_limit", Context.MODE_PRIVATE))
+            ).also { instance = it }
+        }
     }
 }
