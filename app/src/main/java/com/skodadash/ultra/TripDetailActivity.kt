@@ -1,5 +1,6 @@
 package com.skodadash.ultra
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -133,7 +134,12 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
                 val start = effectiveTrip.points.first()
                 val end = effectiveTrip.points.last()
                 val uri = Uri.parse("https://www.google.com/maps/dir/${start.lat},${start.lon}/${end.lat},${end.lon}/")
-                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                } catch (e: ActivityNotFoundException) {
+                    Log.w(TAG, "Keine App für Karten", e)
+                    Toast.makeText(this@TripDetailActivity, "Keine Karten-App gefunden", Toast.LENGTH_SHORT).show()
+                }
             }
         }
 
@@ -144,7 +150,8 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
 
         binding.btnExportGpx.setOnClickListener {
             val file = GpxExporter.exportTrip(this@TripDetailActivity, effectiveTrip)
-            if (file != null) GpxExporter.shareGpx(this@TripDetailActivity, file) else Toast.makeText(this@TripDetailActivity, "Fehler", Toast.LENGTH_SHORT).show()
+            val shared = file != null && GpxExporter.shareGpx(this@TripDetailActivity, file)
+            if (!shared) Toast.makeText(this@TripDetailActivity, "Fehler", Toast.LENGTH_SHORT).show()
         }
 
         binding.btnDeleteTrip.setOnClickListener {
