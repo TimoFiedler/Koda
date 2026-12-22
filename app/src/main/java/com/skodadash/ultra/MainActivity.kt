@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.View
@@ -46,15 +47,26 @@ class MainActivity : AppCompatActivity() {
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
+    ) { result ->
+        // Beim allerersten Start läuft die Abfrage noch, während die Erkennung schon starten wollte
+        if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+            lifecycleScope.launch { if (settings.getAutoTripEnabled() && !AutoTripService.isRunning) enableAuto() }
+        }
+    }
+
+    private val backgroundLocationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) AutoStartNotice.hide(this)
+    }
 
     private val imagePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
+        ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
             try {
                 contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {}
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Bild ist nach einem Neustart nicht mehr lesbar", e)
+            }
             lifecycleScope.launch {
                 settings.saveProfileImageUri(it.toString())
                 Toast.makeText(this@MainActivity, "Profilbild gespeichert", Toast.LENGTH_SHORT).show()
@@ -76,10 +88,10 @@ class MainActivity : AppCompatActivity() {
             applyCustomColors()
         }
 
-        val perms = listOf(
+        val perms = listOfNotNull(
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
+            Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU }
         ).filter { ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED }
         if (perms.isNotEmpty()) permissionLauncher.launch(perms.toTypedArray())
 
@@ -92,12 +104,7 @@ class MainActivity : AppCompatActivity() {
                 showLogin()
             } else {
                 showDashboard()
-                if (settings.getAutoTripEnabled()) {
-                    try {
-                        val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_START }
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-                    } catch (_: Exception) {}
-                }
+                if (settings.getAutoTripEnabled()) enableAuto()
             }
         }
 
@@ -129,34 +136,50 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun applyCustomColors() {
-        try {
-            val customBg = settings.getCustomBgHex()
-            val customAccent = settings.getCustomAccentHex()
-            val appTheme = settings.getAppTheme()
-            val widgetAccent = settings.getWidgetAccent()
-
-            val bgHex = customBg.ifEmpty { appTheme }
-            val accentHex = customAccent.ifEmpty { widgetAccent }
-
-            val bgColor = ColorHelper.parseColor(bgHex)
-            val accentColor = ColorHelper.parseColor(accentHex)
-
-            getSharedPreferences("theme_cache", MODE_PRIVATE).edit().apply {
-                bgColor?.let { putInt("bg_color", it) }
-                accentColor?.let { putInt("accent_color", it) }
-                putString("bg_hex", bgHex)
-                putString("accent_hex", accentHex)
-                apply()
-            }
-
-            // Force black for dark reference, ignore custom bg if empty check? Keep custom but dashboard forced black
-            binding.root.setBackgroundColor(Color.parseColor("#FF000000"))
-        } catch (_: Exception) {}
+        val bgHex = settings.getCustomBgHex().ifEmpty { settings.getAppTheme() }
+        val accentHex = settings.getCustomAccentHex().ifEmpty { settings.getWidgetAccent() }
+        getSharedPreferences("theme_cache", MODE_PRIVATE).edit().apply {
+            ColorHelper.parseColor(bgHex)?.let { putInt("bg_color", it) }
+            ColorHelper.parseColor(accentHex)?.let { putInt("accent_color", it) }
+            putString("bg_hex", bgHex)
+            putString("accent_hex", accentHex)
+            apply()
+        }
+        // Das dunkle Design hat immer schwarzen Hintergrund
+        binding.root.setBackgroundColor(Color.BLACK)
     }
 
     private fun askForLocation() {
         Toast.makeText(this, "Bitte genauen Standort freigeben, ohne GPS geht keine Aufzeichnung", Toast.LENGTH_LONG).show()
         permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+
+    /** Startet die Auto-Erkennung. Liefert false, wenn erst eine Freigabe nötig ist. */
+    private fun enableAuto(): Boolean {
+        if (!TripControl.startAuto(this)) {
+            askForLocation()
+            return false
+        }
+        AutoStartNotice.hide(this)
+        explainBackgroundLocation()
+        return true
+    }
+
+    /** Einmalige Erklärung. Ohne diese Freigabe startet die Erkennung nach einem Neustart nicht von allein. */
+    private fun explainBackgroundLocation() {
+        val hints = getSharedPreferences("hints", MODE_PRIVATE)
+        if (TripControl.hasBackgroundLocation(this) || hints.getBoolean("background_location", false)) return
+        hints.edit().putBoolean("background_location", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Standort \"Immer zulassen\"")
+            .setMessage("Damit die Auto-Erkennung auch nach einem Neustart des Handys von allein startet, braucht sie den Standort \"Immer zulassen\". Ohne diese Freigabe musst du die App nach einem Neustart einmal öffnen. Die Daten bleiben auf dem Handy.")
+            .setPositiveButton("Freigeben") { _, _ ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                }
+            }
+            .setNegativeButton("Nicht jetzt", null)
+            .show()
     }
 
     /** Setzt eine von Android abgebrochene Fahrt fort oder schließt sie ab, wenn sie länger her ist. */
@@ -276,9 +299,8 @@ class MainActivity : AppCompatActivity() {
 
             val profileUri = settings.getProfileImageUri()
             if (profileUri.isNotEmpty()) {
-                try {
-                    ivProfile.setImageURI(Uri.parse(profileUri))
-                } catch (_: Exception) {}
+                // Nicht lesbare Bilder meldet setImageURI selbst im Log und zeigt nichts an
+                ivProfile.setImageURI(Uri.parse(profileUri))
             }
 
             swAutoTrip.isChecked = settings.getAutoTripEnabled()
@@ -288,7 +310,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         ivProfile.setOnClickListener {
-            imagePickerLauncher.launch("image/*")
+            imagePickerLauncher.launch(arrayOf("image/*"))
         }
 
         val carModelClickListener = View.OnClickListener {
@@ -318,34 +340,28 @@ class MainActivity : AppCompatActivity() {
         tvCarModelLabel.setOnClickListener(carModelClickListener)
 
         fun updateTrackingButtons() {
-            try {
-                val running = TripService.isRunning
-                val autoRunning = AutoTripService.isRunning
-                btnStartTrip.isEnabled = !running
-                btnStopTrip.isEnabled = running
-                btnStartTrip.text = if (running) "Aufzeichnung laeuft" else "Fahrt starten"
-                tvAutoStatus.text = when {
-                    running && autoRunning -> "Auto - Fahrt laeuft"
-                    running -> "Manuell - laeuft"
-                    autoRunning -> "Auto wartet"
-                    else -> "Bereit"
-                }
-            } catch (_: Exception) {}
+            val running = TripService.isRunning
+            val autoRunning = AutoTripService.isRunning
+            btnStartTrip.isEnabled = !running
+            btnStopTrip.isEnabled = running
+            btnStartTrip.text = if (running) "Aufzeichnung laeuft" else "Fahrt starten"
+            tvAutoStatus.text = when {
+                running && TripService.isAutoStarted -> "Auto - Fahrt laeuft"
+                running -> "Manuell - laeuft"
+                autoRunning -> "Auto wartet"
+                else -> "Bereit"
+            }
         }
 
         swAutoTrip.setOnCheckedChangeListener { _, isChecked ->
             if (initializing) return@setOnCheckedChangeListener
             lifecycleScope.launch {
                 settings.saveAutoTripEnabled(isChecked)
-                getSharedPreferences("settings_cache", MODE_PRIVATE).edit().putInt("auto_threshold", settings.getAutoTripThreshold()).apply()
-                if (isChecked) {
-                    val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_START }
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-                    Toast.makeText(this@MainActivity, "Auto Erkennung an", Toast.LENGTH_SHORT).show()
-                } else {
-                    val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_STOP }
-                    startService(intent)
+                if (!isChecked) {
+                    TripControl.stopAuto(this@MainActivity)
                     Toast.makeText(this@MainActivity, "Auto aus", Toast.LENGTH_SHORT).show()
+                } else if (enableAuto()) {
+                    Toast.makeText(this@MainActivity, "Auto Erkennung an", Toast.LENGTH_SHORT).show()
                 }
                 updateTrackingButtons()
             }
@@ -650,7 +666,7 @@ class MainActivity : AppCompatActivity() {
         etCustomAccent.setOnFocusChangeListener { _, _ -> updatePreview() }
 
         btnPickProfile.setOnClickListener {
-            imagePickerLauncher.launch("image/*")
+            imagePickerLauncher.launch(arrayOf("image/*"))
         }
 
         btnSaveProfile.setOnClickListener {
@@ -710,15 +726,11 @@ class MainActivity : AppCompatActivity() {
             if (initializing) return@setOnCheckedChangeListener
             lifecycleScope.launch {
                 settings.saveAutoTripEnabled(isChecked)
-                getSharedPreferences("settings_cache", MODE_PRIVATE).edit().putInt("auto_threshold", settings.getAutoTripThreshold()).apply()
-                if (isChecked) {
-                    val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_START }
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-                    Toast.makeText(this@MainActivity, "Auto an", Toast.LENGTH_SHORT).show()
-                } else {
-                    val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_STOP }
-                    startService(intent)
+                if (!isChecked) {
+                    TripControl.stopAuto(this@MainActivity)
                     Toast.makeText(this@MainActivity, "Auto aus", Toast.LENGTH_SHORT).show()
+                } else if (enableAuto()) {
+                    Toast.makeText(this@MainActivity, "Auto an", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -732,7 +744,8 @@ class MainActivity : AppCompatActivity() {
             }
             lifecycleScope.launch {
                 settings.saveAutoTripThreshold(thresh)
-                getSharedPreferences("settings_cache", MODE_PRIVATE).edit().putInt("auto_threshold", thresh).apply()
+                // Die laufende Erkennung übernimmt die neue Schwelle sofort
+                if (AutoTripService.isRunning) TripControl.startAuto(this@MainActivity)
                 Toast.makeText(this@MainActivity, "Schwelle $thresh km/h", Toast.LENGTH_SHORT).show()
             }
         }

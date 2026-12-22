@@ -127,7 +127,7 @@ class TripMapView @JvmOverloads constructor(
                     invalidate()
                     onUpdate?.invoke(i, points[i])
                 }
-                try { Thread.sleep(80) } catch (_: Exception) {}
+                try { Thread.sleep(80) } catch (_: InterruptedException) { break }
             }
             isReplaying = false
             replayIndex = -1

@@ -4,164 +4,182 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
-import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
-import android.os.Build
-import android.os.IBinder
-import androidx.core.app.NotificationCompat
+import android.os.Bundle
 import android.os.Handler
+import android.os.IBinder
 import android.os.Looper
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
+/** Wartet per GPS auf Bewegung und startet dann [TripService]. Entschieden wird in [AutoTripDetector]. */
 class AutoTripService : Service(), LocationListener {
 
     companion object {
         const val ACTION_START = "AUTO_START"
         const val ACTION_STOP = "AUTO_STOP"
+        private const val TAG = "AutoTripService"
+        private const val NOTIFICATION_ID = 2
+        private const val CHANNEL = "auto_trip_channel"
+        private const val TICK_MS = 5_000L
+
+        @Volatile
         var isRunning = false
+            private set
     }
 
     private lateinit var locationManager: LocationManager
-    private var speedCounter = 0
-    private var lastLocation: Location? = null
-    private var lastMovingTime = 0L
-    private var thresholdKmh = 15
-    private var isWaiting = true
+    private var detector: AutoTripDetector? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
-    private val checkRunnable = object : Runnable {
+    private val tick = object : Runnable {
         override fun run() {
-            if (isRunning && !isWaiting && TripService.isRunning) {
-                val now = System.currentTimeMillis()
-                if (now - lastMovingTime > 120_000) {
-                    val intent = Intent(this@AutoTripService, TripService::class.java).also { it.action = TripService.ACTION_STOP }
-                    startService(intent)
-                    isWaiting = true
-                    speedCounter = 0
-                    updateNotification("Steht 2 Min - Fahrt beendet - wartet wieder")
-                }
-            }
-            if (isRunning) handler.postDelayed(this, 5000)
+            detector?.let { handle(it, it.onTick(System.currentTimeMillis(), TripService.isRunning)) }
+            handler.postDelayed(this, TICK_MS)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        createNotificationChannel()
+        locationManager = getSystemService(LocationManager::class.java)
+        val channel = NotificationChannel(CHANNEL, "Auto Erkennung", NotificationManager.IMPORTANCE_LOW).also {
+            it.description = "Automatische Fahrt Erkennung"
+            it.setShowBadge(false)
+        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_START -> startAuto()
-            ACTION_STOP -> stopAuto()
-        }
+        // Ohne Intent hat Android den Dienst nach einem Abbruch selbst neu gestartet
+        if (intent?.action == ACTION_STOP) leave() else startAuto()
         return START_STICKY
     }
 
     private fun startAuto() {
+        // Schon aktiv, zum Beispiel weil die App geöffnet wurde: laufende Erkennung nicht zurücksetzen
+        detector?.let {
+            enterForeground(it.status)
+            loadThreshold()
+            return
+        }
+        val cached = getSharedPreferences("settings_cache", MODE_PRIVATE).getInt("auto_threshold", 15)
+        val newDetector = AutoTripDetector(cached)
+        if (!enterForeground(newDetector.status)) {
+            leave()
+            return
+        }
+        if (TripService.isRunning && TripService.isAutoStarted) newDetector.adopt(System.currentTimeMillis())
+        detector = newDetector
         isRunning = true
-        speedCounter = 0
-        lastLocation = null
-        lastMovingTime = System.currentTimeMillis()
-        isWaiting = true
-
-        thresholdKmh = getSharedPreferences("settings_cache", MODE_PRIVATE).getInt("auto_threshold", 15)
-        Thread {
-            try {
-                val settings = SettingsRepository(this@AutoTripService)
-                val thresh = kotlinx.coroutines.runBlocking { settings.getAutoTripThreshold() }
-                thresholdKmh = thresh
-                getSharedPreferences("settings_cache", MODE_PRIVATE).edit().putInt("auto_threshold", thresh).apply()
-            } catch (_: Exception) {}
-        }.start()
-
-        val notification = buildNotification("Auto aktiv - wartet ab ${thresholdKmh} km/h")
-        startForeground(2, notification)
-        handler.postDelayed(checkRunnable, 5000)
+        loadThreshold()
 
         try {
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this@AutoTripService)
-            locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2000L, 5f, this@AutoTripService)
+            // Nur GPS: Netzwerk-Ortung springt und liefert keine Geschwindigkeit
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this)
         } catch (e: SecurityException) {
-            e.printStackTrace()
-            stopSelf()
+            Log.e(TAG, "Standort nicht freigegeben", e)
+            leave()
+            return
+        } catch (e: IllegalArgumentException) {
+            Log.e(TAG, "Gerät hat kein GPS", e)
+            leave()
+            return
         }
+        handler.postDelayed(tick, TICK_MS)
     }
 
-    private fun stopAuto() {
-        isRunning = false
-        handler.removeCallbacks(checkRunnable)
-        try { locationManager.removeUpdates(this@AutoTripService) } catch (_: Exception) {}
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+    private fun loadThreshold() {
+        scope.launch {
+            val threshold = SettingsRepository(this@AutoTripService).getAutoTripThreshold()
+            detector?.thresholdKmh = threshold
+            getSharedPreferences("settings_cache", MODE_PRIVATE).edit().putInt("auto_threshold", threshold).apply()
+        }
     }
 
     override fun onLocationChanged(location: Location) {
         if (location.accuracy > 50f) return
-
-        var speedKmh = if (location.hasSpeed()) location.speed * 3.6 else 0.0
-
-        if (!location.hasSpeed() || speedKmh < 0.5) {
-            lastLocation?.let { last ->
-                val dist = last.distanceTo(location)
-                val timeDiff = (location.time - last.time) / 1000.0
-                if (timeDiff > 0 && timeDiff < 10) {
-                    speedKmh = (dist / timeDiff) * 3.6
-                }
-            }
-        }
-
-        if (speedKmh >= thresholdKmh) {
-            speedCounter++
-            lastMovingTime = System.currentTimeMillis()
-            if (isWaiting) {
-                updateNotification("Bewegung ${speedKmh.toInt()} km/h - Start in ${3 - speedCounter}")
-            }
-            if (speedCounter >= 3 && !TripService.isRunning) {
-                val intent = Intent(this@AutoTripService, TripService::class.java).also { it.action = TripService.ACTION_START_AUTO }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-                updateNotification("Fahrt läuft - ${speedKmh.toInt()} km/h")
-                isWaiting = false
-                speedCounter = 0
-            }
-        } else if (speedKmh < 5) {
-            speedCounter = 0
-            if (!isWaiting && TripService.isRunning) {
-                updateNotification("Langsam ${speedKmh.toInt()} km/h - stoppt nach 2 Min Stillstand")
-            }
-        } else {
-            speedCounter = 0
-        }
-
-        lastLocation = location
+        val speedKmh = if (location.hasSpeed()) location.speed * 3.6 else null
+        detector?.let { handle(it, it.onSpeed(speedKmh, System.currentTimeMillis(), TripService.isRunning)) }
     }
 
-    private fun buildNotification(content: String): Notification {
-        return NotificationCompat.Builder(this@AutoTripService, "auto_trip_channel")
+    private fun handle(detector: AutoTripDetector, action: AutoTripDetector.Action) {
+        when (action) {
+            AutoTripDetector.Action.START ->
+                if (!TripControl.startTrip(this, auto = true)) {
+                    updateNotification("Fahrt erkannt, Aufzeichnung nicht erlaubt - App öffnen")
+                    return
+                }
+            AutoTripDetector.Action.STOP -> TripControl.stopTrip(this)
+            AutoTripDetector.Action.NONE -> Unit
+        }
+        updateNotification(detector.status)
+    }
+
+    private fun enterForeground(text: String): Boolean = try {
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(text), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        true
+    } catch (e: SecurityException) {
+        Log.e(TAG, "Standort-Dienst nicht erlaubt", e)
+        AutoStartNotice.show(this)
+        false
+    } catch (e: IllegalStateException) {
+        Log.e(TAG, "Vordergrunddienst nicht erlaubt", e)
+        AutoStartNotice.show(this)
+        false
+    }
+
+    private fun leave() {
+        release()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun release() {
+        detector = null
+        isRunning = false
+        handler.removeCallbacks(tick)
+        locationManager.removeUpdates(this)
+    }
+
+    override fun onDestroy() {
+        release()
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    // Vor Android 11 abstrakt, ohne eigene Umsetzung stürzt die App beim Umschalten von GPS ab
+    override fun onProviderDisabled(provider: String) = updateNotification("GPS ist ausgeschaltet")
+    override fun onProviderEnabled(provider: String) = updateNotification(detector?.status ?: "Auto aktiv")
+
+    @Deprecated("Wird nur bis Android 9 aufgerufen")
+    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+
+    private fun buildNotification(content: String): Notification =
+        NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("Auto Erkennung")
             .setContentText(content)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
-    }
+
+    private var shownText = ""
 
     private fun updateNotification(content: String) {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(2, buildNotification(content))
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel("auto_trip_channel", "Auto Erkennung", NotificationManager.IMPORTANCE_LOW).also {
-                it.description = "Automatische Fahrt Erkennung"
-                it.setShowBadge(false)
-            }
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(channel)
-        }
+        if (content == shownText) return
+        shownText = content
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(content))
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
