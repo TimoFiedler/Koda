@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Auf main nicht abbrechen, sonst könnte ein Release halb fertig bleiben
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -19,6 +20,8 @@ jobs:
     timeout-minutes: 30
     env:
       SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+    outputs:
+      fixed_key: ${{ steps.signing.outputs.fixed_key }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,10 +41,12 @@ jobs:
 
       # Ohne festen Schlüssel hat jedes APK eine andere Signatur und lässt sich nicht über das alte installieren.
       - name: Signaturschlüssel einrichten
+        id: signing
         if: env.SIGNING_KEYSTORE_BASE64 != ''
         run: |
           echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing.keystore"
           echo "SIGNING_KEYSTORE=$RUNNER_TEMP/signing.keystore" >> "$GITHUB_ENV"
+          echo "fixed_key=true" >> "$GITHUB_OUTPUT"
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
@@ -121,3 +126,34 @@ jobs:
           path: |
             app/build/reports/androidTests
             app/build/outputs/androidTest-results
+
+  release:
+    name: Release
+    needs: [ build, emulator ]
+    # Nur auf main und nur, wenn alles davor grün ist
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FIXED_KEY: ${{ needs.build.outputs.fixed_key }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: SkodaDash-APK
+
+      - name: Release anlegen, falls die Version neu ist
+        run: |
+          version=$(sh scripts/release-notes.sh version)
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::notice::Release v$version gibt es schon. Für einen neuen die Version in app/build.gradle.kts erhöhen."
+            exit 0
+          fi
+          apk="SkodaDash-$version.apk"
+          mv app-debug.apk "$apk"
+          sh scripts/release-notes.sh notes "$apk" > notes.md
+          gh release create "v$version" "$apk" --target "$GITHUB_SHA" --title "SkodaDash $version" --notes-file notes.md
