@@ -1,12 +1,88 @@
 name: Build APK
 on:
   push:
-    branches: [ main ]
+    branches: [ '**' ]
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
+    name: Unit-Tests, Lint, APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: gradle/actions/wrapper-validation@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit-Tests und Lint
+        run: ./gradlew testDebugUnitTest lintDebug --continue --stacktrace
+
+      # Ohne festen Schlüssel hat jedes APK eine andere Signatur und lässt sich nicht über das alte installieren.
+      - name: Signaturschlüssel einrichten
+        if: env.SIGNING_KEYSTORE_BASE64 != ''
+        run: |
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing.keystore"
+          echo "SIGNING_KEYSTORE=$RUNNER_TEMP/signing.keystore" >> "$GITHUB_ENV"
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --stacktrace
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+
+      - name: Signatur anzeigen
+        run: |
+          tool=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$tool" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep SHA-256
+          if [ -z "$SIGNING_KEYSTORE" ]; then
+            echo "::warning::Kein fester Signaturschlüssel hinterlegt. Dieses APK lässt sich nicht über ein älteres installieren (siehe README)."
+          fi
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkodaDash-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Berichte hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Berichte
+          path: |
+            app/build/reports/tests
+            app/build/reports/lint-results-debug.html
+
+  emulator:
+    name: Emulator-Test (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # 29 deckt das alte Verhalten von Standort und Diensten ab, 34 die strengen Regeln von Android 14
+        api: [ 29, 34 ]
     steps:
       - uses: actions/checkout@v4
 
@@ -17,18 +93,31 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: KVM freischalten
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: APKs vorab bauen
+        run: ./gradlew assembleDebug assembleDebugAndroidTest --stacktrace
+
+      - name: Tests im Emulator
+        uses: reactivecircus/android-emulator-runner@v2
         with:
-          gradle-version: '8.4'
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: sh scripts/emulator-test.sh
 
-      - name: Clean local properties
-        run: rm -f local.properties app/local.properties
-
-      - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Upload APK
+      - name: Berichte hochladen
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: SkodaDash-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Emulator-Berichte-API-${{ matrix.api }}
+          path: |
+            app/build/reports/androidTests
+            app/build/outputs/androidTest-results

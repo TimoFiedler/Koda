@@ -9,7 +9,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+/** internal für den Migrationstest auf dem Gerät */
+internal val Context.dataStore by preferencesDataStore(name = "settings")
 
 class SettingsRepository(private val context: Context) {
     private val secrets = SecretSettings(context.dataStore, KeystoreCipher) { message, error -> Log.e("Settings", message, error) }
