@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ab Android 12. Gleiche Regeln wie backup_rules.xml: nur die Fahrten. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="trips/" />
+        <include domain="sharedpref" path="trips.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="trips/" />
+        <include domain="sharedpref" path="trips.xml" />
+    </device-transfer>
+</data-extraction-rules>

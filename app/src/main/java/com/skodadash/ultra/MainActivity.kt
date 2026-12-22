@@ -29,6 +29,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.security.GeneralSecurityException
 
 class MainActivity : AppCompatActivity() {
 
@@ -207,7 +208,7 @@ class MainActivity : AppCompatActivity() {
                 else -> EngineType.COMBUSTION
             }
             lifecycleScope.launch {
-                saveCredentials(key, vin)
+                if (!saveCredentials(key, vin)) return@launch
                 saveEngine(engineType)
                 Toast.makeText(this@MainActivity, "Gespeichert", Toast.LENGTH_SHORT).show()
                 // Nach dem Abmelden steht der Reiter noch auf Profil
@@ -217,14 +218,24 @@ class MainActivity : AppCompatActivity() {
         binding.content.addView(view)
     }
 
-    /** Speichert Zugangsdaten. Gehören sie zu einem anderen Auto, sind die alten Werte ungültig. */
-    private suspend fun saveCredentials(apiKey: String, vin: String) {
+    /**
+     * Speichert Zugangsdaten. Gehören sie zu einem anderen Auto, sind die alten Werte ungültig.
+     * @return false, wenn das Gerät sie nicht verschlüsseln kann
+     */
+    private suspend fun saveCredentials(apiKey: String, vin: String): Boolean {
         if (vin != settings.getVin() || apiKey != settings.getApiKey()) {
             VehicleCache.get(this).clear()
             SkodaWidgetProvider.updateAll(this)
         }
-        settings.saveApiKey(apiKey)
-        settings.saveVin(vin)
+        return try {
+            settings.saveApiKey(apiKey)
+            settings.saveVin(vin)
+            true
+        } catch (e: GeneralSecurityException) {
+            Log.e(TAG, "Zugangsdaten nicht gespeichert", e)
+            Toast.makeText(this, "Speichern fehlgeschlagen: Gerät kann nicht verschlüsseln", Toast.LENGTH_LONG).show()
+            false
+        }
     }
 
     private suspend fun saveEngine(engine: EngineType) {
@@ -651,7 +662,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             lifecycleScope.launch {
-                saveCredentials(key, fin)
+                if (!saveCredentials(key, fin)) return@launch
                 settings.saveCarModel(carModel)
                 Toast.makeText(this@MainActivity, "Profil gespeichert - $carModel", Toast.LENGTH_SHORT).show()
             }

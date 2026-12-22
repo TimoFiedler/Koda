@@ -1,6 +1,7 @@
 package com.skodadash.ultra
 
 import android.content.Context
+import android.util.Log
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -11,8 +12,7 @@ import kotlinx.coroutines.flow.first
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
 class SettingsRepository(private val context: Context) {
-    private val apiKeyKey = stringPreferencesKey("api_key")
-    private val vinKey = stringPreferencesKey("vin")
+    private val secrets = SecretSettings(context.dataStore, KeystoreCipher) { message, error -> Log.e("Settings", message, error) }
     private val engineTypeKey = stringPreferencesKey("engine_type")
     private val autoTripKey = booleanPreferencesKey("auto_trip_enabled")
     private val autoTripThresholdKey = intPreferencesKey("auto_trip_threshold")
@@ -28,10 +28,10 @@ class SettingsRepository(private val context: Context) {
     private val carModelKey = stringPreferencesKey("car_model")
     private val profileImageKey = stringPreferencesKey("profile_image_uri")
 
-    suspend fun saveApiKey(key: String) { context.dataStore.edit { it[apiKeyKey] = key } }
-    suspend fun saveVin(vin: String) { context.dataStore.edit { it[vinKey] = vin } }
-    suspend fun getApiKey(): String = context.dataStore.data.first()[apiKeyKey] ?: ""
-    suspend fun getVin(): String = context.dataStore.data.first()[vinKey] ?: ""
+    suspend fun saveApiKey(key: String) = secrets.write("api_key", key)
+    suspend fun saveVin(vin: String) = secrets.write("vin", vin)
+    suspend fun getApiKey(): String = secrets.read("api_key")
+    suspend fun getVin(): String = secrets.read("vin")
 
     suspend fun saveEngineType(type: EngineType) { context.dataStore.edit { it[engineTypeKey] = type.key } }
     suspend fun getEngineType(): EngineType = EngineType.fromKey(context.dataStore.data.first()[engineTypeKey])
