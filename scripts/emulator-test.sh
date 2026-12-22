@@ -36,6 +36,6 @@ run_phase UpdateTest 3
 adb shell "run-as $PACKAGE tar cf - shared_prefs files > $BACKUP"
 adb uninstall "$PACKAGE"
 install_apks
-adb shell "cat $BACKUP | run-as $PACKAGE tar xf -"
+adb shell "cat $BACKUP | run-as $PACKAGE tar xof -"
 adb shell rm "$BACKUP"
 run_phase UpdateTest 4

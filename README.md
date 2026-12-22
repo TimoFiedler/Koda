@@ -76,7 +76,7 @@ Erst dann weitermachen:
 ```powershell
 adb uninstall com.skodadash.ultra
 adb install app-debug.apk
-adb shell "cat /data/local/tmp/skodadash.tar | run-as com.skodadash.ultra tar xf -"
+adb shell "cat /data/local/tmp/skodadash.tar | run-as com.skodadash.ultra tar xof -"
 adb shell rm /data/local/tmp/skodadash.tar
 ```
 
