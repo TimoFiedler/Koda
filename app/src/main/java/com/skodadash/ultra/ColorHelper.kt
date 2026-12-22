@@ -25,14 +25,14 @@ object ColorHelper {
         val trimmed = input.trim().lowercase()
         // Check named
         namedColors[trimmed]?.let {
-            return try { Color.parseColor(it) } catch (_: Exception) { null }
+            return try { Color.parseColor(it) } catch (_: IllegalArgumentException) { null }
         }
         // Check hex
         var hex = input.trim()
         if (!hex.startsWith("#")) {
             // Maybe user typed creme etc with capital
             namedColors[hex.lowercase()]?.let {
-                return try { Color.parseColor(it) } catch (_: Exception) { null }
+                return try { Color.parseColor(it) } catch (_: IllegalArgumentException) { null }
             }
             // If it's hex without #
             if (hex.matches(Regex("[0-9A-Fa-f]{6}")) || hex.matches(Regex("[0-9A-Fa-f]{8}"))) {
@@ -43,7 +43,7 @@ object ColorHelper {
         }
         return try {
             Color.parseColor(hex)
-        } catch (_: Exception) {
+        } catch (_: IllegalArgumentException) {
             null
         }
     }
@@ -51,6 +51,9 @@ object ColorHelper {
     fun parseOrDefault(input: String?, default: Int): Int {
         return parseColor(input) ?: default
     }
+
+    fun isDark(color: Int): Boolean =
+        0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color) < 128
 
     fun toHexString(color: Int): String {
         return String.format("#%06X", 0xFFFFFF and color)

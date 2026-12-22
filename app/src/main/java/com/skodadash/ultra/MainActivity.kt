@@ -38,7 +38,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var settings: SettingsRepository
-    private lateinit var api: SkodaApi
+    private lateinit var vehicles: VehicleRepository
     private var trackingJob: Job? = null
     private var currentTab = 0
     private var reloadTrips: (() -> Unit)? = null
@@ -68,7 +68,8 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         settings = SettingsRepository(this@MainActivity)
-        api = SkodaApi(settings, this@MainActivity)
+        val api = SkodaApi(RateLimiter.get(this))
+        vehicles = VehicleRepository(VehicleCache.get(this)) { api.fetchVehicle(settings.getApiKey(), settings.getVin()) }
 
         lifecycleScope.launch {
             applyCustomColors()
@@ -186,11 +187,11 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             etApiKey.setText(settings.getApiKey())
             etVin.setText(settings.getVin())
-            when (settings.getEngineType()) {
-                "combustion" -> view.findViewById<android.widget.RadioButton>(R.id.rbCombustion).isChecked = true
-                "hybrid" -> view.findViewById<android.widget.RadioButton>(R.id.rbHybrid).isChecked = true
-                else -> view.findViewById<android.widget.RadioButton>(R.id.rbElectric).isChecked = true
-            }
+            rgEngine.check(when (settings.getEngineType()) {
+                EngineType.COMBUSTION -> R.id.rbCombustion
+                EngineType.HYBRID -> R.id.rbHybrid
+                EngineType.ELECTRIC -> R.id.rbElectric
+            })
         }
 
         btnLogin.setOnClickListener {
@@ -201,19 +202,35 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val engineType = when (rgEngine.checkedRadioButtonId) {
-                R.id.rbCombustion -> "combustion"
-                R.id.rbHybrid -> "hybrid"
-                else -> "electric"
+                R.id.rbElectric -> EngineType.ELECTRIC
+                R.id.rbHybrid -> EngineType.HYBRID
+                else -> EngineType.COMBUSTION
             }
             lifecycleScope.launch {
-                settings.saveApiKey(key)
-                settings.saveVin(vin)
-                settings.saveEngineType(engineType)
+                saveCredentials(key, vin)
+                saveEngine(engineType)
                 Toast.makeText(this@MainActivity, "Gespeichert", Toast.LENGTH_SHORT).show()
-                showDashboard()
+                // Nach dem Abmelden steht der Reiter noch auf Profil
+                if (currentTab == 0) showDashboard() else binding.tabLayout.getTabAt(0)?.select()
             }
         }
         binding.content.addView(view)
+    }
+
+    /** Speichert Zugangsdaten. Gehören sie zu einem anderen Auto, sind die alten Werte ungültig. */
+    private suspend fun saveCredentials(apiKey: String, vin: String) {
+        if (vin != settings.getVin() || apiKey != settings.getApiKey()) {
+            VehicleCache.get(this).clear()
+            SkodaWidgetProvider.updateAll(this)
+        }
+        settings.saveApiKey(apiKey)
+        settings.saveVin(vin)
+    }
+
+    private suspend fun saveEngine(engine: EngineType) {
+        settings.saveEngineType(engine)
+        VehicleCache.get(this).engine = engine
+        SkodaWidgetProvider.updateAll(this)
     }
 
     private fun showDashboard() {
@@ -246,13 +263,6 @@ class MainActivity : AppCompatActivity() {
             tvEngineBadge.text = carModel.uppercase()
             tvEngineBadge2.text = carModel.uppercase()
 
-            val engineType = settings.getEngineType()
-            tvBatteryLabel.text = when (engineType) {
-                "combustion" -> "Tank"
-                "hybrid" -> "Akku"
-                else -> "Ladezustand"
-            }
-
             val profileUri = settings.getProfileImageUri()
             if (profileUri.isNotEmpty()) {
                 try {
@@ -262,7 +272,7 @@ class MainActivity : AppCompatActivity() {
 
             swAutoTrip.isChecked = settings.getAutoTripEnabled()
             tvAutoStatus.text = if (settings.getAutoTripEnabled()) "Auto an" else "Auto aus"
-            tvRateLimit.text = RateLimiter(this@MainActivity).getStatusText()
+            tvRateLimit.text = RateLimiter.get(this@MainActivity).statusText()
             initializing = false
         }
 
@@ -332,48 +342,48 @@ class MainActivity : AppCompatActivity() {
 
         updateTrackingButtons()
 
-        btnRefresh.setOnClickListener {
+        suspend fun showVehicle(snapshot: VehicleSnapshot?) {
+            val data = snapshot?.data
+            val level = VehicleText.level(data, settings.getEngineType())
+            tvBatteryLabel.text = level.label
+            tvBattery.text = VehicleText.percent(level)
+            tvRange.text = VehicleText.kilometers(data?.rangeKm)
+            tvRangeTile.text = VehicleText.kilometers(data?.rangeKm)
+            tvOdo.text = VehicleText.kilometers(data?.odometerKm)
+            tvLock.text = if (data == null) VehicleText.UNKNOWN else VehicleText.lock(data.doorsLocked)
+            tvCharging.text = VehicleText.charging(data?.chargingState) ?: VehicleText.UNKNOWN
+            if (snapshot != null) {
+                val age = if (snapshot.fetchedAt == 0L) "älterer Stand" else
+                    "Stand " + java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.GERMANY).format(java.util.Date(snapshot.fetchedAt))
+                tvStatus.text = "${snapshot.data.name} - ${settings.getCarModel()} - $age"
+            }
+        }
+
+        fun loadVehicle(force: Boolean) {
             lifecycleScope.launch {
-                val limiter = RateLimiter(this@MainActivity)
-                if (!limiter.canMakeRequest()) {
-                    tvStatus.text = limiter.getStatusText()
-                    Toast.makeText(this@MainActivity, limiter.getStatusText(), Toast.LENGTH_LONG).show()
+                showVehicle(vehicles.cached())
+                if (settings.getApiKey().isEmpty() || settings.getVin().isEmpty()) {
+                    tvStatus.text = "Keine Daten"
                     return@launch
                 }
+                if (!vehicles.needsRefresh(force)) return@launch
                 tvStatus.text = "Aktualisiere"
                 btnRefresh.isEnabled = false
                 try {
-                    val data = api.fetchVehicle()
-                    if (data != null) {
-                        tvStatus.text = "${data.name} - ${settings.getCarModel()}"
-                        tvRateLimit.text = limiter.getStatusText()
-                        tvBattery.text = data.batteryPercent?.let { "${it.toInt()}%" } ?: "--"
-                        tvRange.text = data.rangeKm?.let { "${it.toInt()} km" } ?: "--"
-                        tvRangeTile.text = data.rangeKm?.let { "${it.toInt()} km" } ?: "--"
-                        tvOdo.text = data.odometerKm?.let { "${it.toInt()} km" } ?: "--"
-                        tvLock.text = when (data.doorsLocked) { true -> "Verriegelt" else -> "Offen" }
-                        tvCharging.text = data.chargingState ?: "Bereit"
-                        getSharedPreferences("widget_data", MODE_PRIVATE).edit().apply {
-                            putInt("battery", data.batteryPercent?.toInt() ?: -1)
-                            putInt("range", data.rangeKm?.toInt() ?: -1)
-                            putInt("odometer", data.odometerKm?.toInt() ?: -1)
-                            putBoolean("locked", data.doorsLocked ?: false)
-                            putString("charging", data.chargingState ?: "")
-                            putString("name", data.name)
-                            putString("engine_type", settings.getEngineType())
-                            putString("car_model", settings.getCarModel())
-                            apply()
-                        }
-                    } else {
-                        tvStatus.text = "Keine Daten"
-                    }
-                } catch (e: Exception) {
-                    tvStatus.text = e.message ?: "Fehler"
+                    vehicles.refresh(force)
+                    showVehicle(vehicles.cached())
+                    SkodaWidgetProvider.updateAll(this@MainActivity)
+                } catch (e: ApiException) {
+                    Log.w(TAG, "Abruf fehlgeschlagen: ${e.message}")
+                    tvStatus.text = e.message
                 } finally {
                     btnRefresh.isEnabled = true
+                    tvRateLimit.text = RateLimiter.get(this@MainActivity).statusText()
                 }
             }
         }
+
+        btnRefresh.setOnClickListener { loadVehicle(force = true) }
 
         btnStartTrip.setOnClickListener {
             if (TripControl.startTrip(this@MainActivity)) {
@@ -390,7 +400,7 @@ class MainActivity : AppCompatActivity() {
             updateTrackingButtons()
         }
 
-        btnRefresh.performClick()
+        loadVehicle(force = false)
 
         trackingJob?.cancel()
         trackingJob = lifecycleScope.launch {
@@ -585,13 +595,13 @@ class MainActivity : AppCompatActivity() {
             etCarModel.setText(settings.getCarModel())
             etCustomBg.setText(settings.getCustomBgHex().ifEmpty { settings.getAppTheme() })
             etCustomAccent.setText(settings.getCustomAccentHex().ifEmpty { settings.getWidgetAccent() })
-            tvRateStatus.text = RateLimiter(this@MainActivity).getStatusText()
+            tvRateStatus.text = RateLimiter.get(this@MainActivity).statusText()
 
-            when (settings.getEngineType()) {
-                "combustion" -> view.findViewById<android.widget.RadioButton>(R.id.rbCombustionSettings).isChecked = true
-                "hybrid" -> view.findViewById<android.widget.RadioButton>(R.id.rbHybridSettings).isChecked = true
-                else -> view.findViewById<android.widget.RadioButton>(R.id.rbElectricSettings).isChecked = true
-            }
+            rgEngine.check(when (settings.getEngineType()) {
+                EngineType.COMBUSTION -> R.id.rbCombustionSettings
+                EngineType.HYBRID -> R.id.rbHybridSettings
+                EngineType.ELECTRIC -> R.id.rbElectricSettings
+            })
 
             swAutoTrip.isChecked = settings.getAutoTripEnabled()
             when (settings.getAutoTripThreshold()) {
@@ -641,8 +651,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             lifecycleScope.launch {
-                settings.saveVin(fin)
-                settings.saveApiKey(key)
+                saveCredentials(key, fin)
                 settings.saveCarModel(carModel)
                 Toast.makeText(this@MainActivity, "Profil gespeichert - $carModel", Toast.LENGTH_SHORT).show()
             }
@@ -676,13 +685,13 @@ class MainActivity : AppCompatActivity() {
         rgEngine.setOnCheckedChangeListener { _, checkedId ->
             if (initializing) return@setOnCheckedChangeListener
             val type = when (checkedId) {
-                R.id.rbCombustionSettings -> "combustion"
-                R.id.rbHybridSettings -> "hybrid"
-                else -> "electric"
+                R.id.rbElectricSettings -> EngineType.ELECTRIC
+                R.id.rbHybridSettings -> EngineType.HYBRID
+                else -> EngineType.COMBUSTION
             }
             lifecycleScope.launch {
-                settings.saveEngineType(type)
-                Toast.makeText(this@MainActivity, "Antrieb: $type", Toast.LENGTH_SHORT).show()
+                saveEngine(type)
+                Toast.makeText(this@MainActivity, "Antrieb: ${type.label}", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -718,16 +727,28 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnLogout.setOnClickListener {
-            lifecycleScope.launch {
-                settings.clear()
-                getSharedPreferences("widget_data", MODE_PRIVATE).edit().clear().apply()
-                getSharedPreferences("rate_limit", MODE_PRIVATE).edit().clear().apply()
-                getSharedPreferences("theme_cache", MODE_PRIVATE).edit().clear().apply()
-                getSharedPreferences("settings_cache", MODE_PRIVATE).edit().clear().apply()
-                TripStorage.get(this@MainActivity).clearAll()
-                Toast.makeText(this@MainActivity, "Abgemeldet", Toast.LENGTH_SHORT).show()
-                showLogin()
-            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Abmelden")
+                .setMessage("API-Key, FIN und Einstellungen werden gelöscht. Sollen auch alle Fahrten gelöscht werden?")
+                .setPositiveButton("Fahrten behalten") { _, _ -> logout(deleteTrips = false) }
+                .setNeutralButton("Alles löschen") { _, _ -> logout(deleteTrips = true) }
+                .setNegativeButton("Abbrechen", null)
+                .show()
+        }
+    }
+
+    private fun logout(deleteTrips: Boolean) {
+        lifecycleScope.launch {
+            if (AutoTripService.isRunning) TripControl.stopAuto(this@MainActivity)
+            settings.clear()
+            VehicleCache.get(this@MainActivity).clear()
+            SkodaWidgetProvider.updateAll(this@MainActivity)
+            // Der Zähler für das API-Limit bleibt: Beim Server sind die Anfragen auch nicht vergessen
+            getSharedPreferences("theme_cache", MODE_PRIVATE).edit().clear().apply()
+            getSharedPreferences("settings_cache", MODE_PRIVATE).edit().clear().apply()
+            if (deleteTrips) TripStorage.get(this@MainActivity).clearAll()
+            Toast.makeText(this@MainActivity, "Abgemeldet", Toast.LENGTH_SHORT).show()
+            showLogin()
         }
     }
 }

@@ -2,54 +2,67 @@ package com.skodadash.ultra
 
 import android.content.Context
 
-class RateLimiter(private val context: Context) {
-    private val prefs = context.getSharedPreferences("rate_limit", Context.MODE_PRIVATE)
-    
+/**
+ * Gleitendes Fenster: höchstens 20 Anfragen pro Stunde. Der Platz wird vor der Anfrage belegt, denn der
+ * Server zählt auch fehlgeschlagene. Nur wenn die Anfrage ihn nie erreicht hat, wird er zurückgegeben.
+ */
+class RateLimiter(private val store: KeyValueStore, private val clock: () -> Long = System::currentTimeMillis) {
+
+    /** Belegt einen Platz. Liefert dessen Zeitstempel oder null, wenn das Limit erreicht ist. */
+    @Synchronized
+    fun tryAcquire(): Long? {
+        if (remaining() == 0) return null
+        val now = clock()
+        save(recent() + now)
+        return now
+    }
+
+    @Synchronized
+    fun release(slot: Long) = save(recent() - slot)
+
+    /** Der Server meldet selbst ein erreichtes Limit (429). */
+    @Synchronized
+    fun blockFor(millis: Long) = store.putString(KEY_BLOCKED_UNTIL, (clock() + millis.coerceIn(0, WINDOW_MS)).toString())
+
+    @Synchronized
+    fun remaining(): Int = if (blockedUntil() > clock()) 0 else (MAX_REQUESTS_PER_HOUR - recent().size).coerceAtLeast(0)
+
+    /** Zeitpunkt, ab dem wieder eine Anfrage möglich ist. */
+    @Synchronized
+    fun nextFreeAt(): Long {
+        val times = recent()
+        val windowFree = if (times.size >= MAX_REQUESTS_PER_HOUR) times.min() + WINDOW_MS else clock()
+        return maxOf(windowFree, blockedUntil())
+    }
+
+    fun statusText(): String {
+        val remaining = remaining()
+        if (remaining > 0) return "$remaining von $MAX_REQUESTS_PER_HOUR Anfragen übrig"
+        val minutes = (nextFreeAt() - clock() + 59_999) / 60_000
+        return "Limit erreicht - Reset in $minutes Min"
+    }
+
+    private fun blockedUntil(): Long {
+        val until = store.getString(KEY_BLOCKED_UNTIL)?.toLongOrNull() ?: 0
+        // Weiter als ein Fenster in der Zukunft geht nur, wenn die Uhr verstellt wurde
+        return if (until - clock() > WINDOW_MS) 0 else until
+    }
+
+    private fun recent(): List<Long> {
+        val now = clock()
+        return store.getString(KEY_REQUESTS).orEmpty().split(",").mapNotNull { it.toLongOrNull() }
+            .filter { it in (now - WINDOW_MS + 1)..now }
+    }
+
+    private fun save(times: List<Long>) = store.putString(KEY_REQUESTS, times.joinToString(","))
+
     companion object {
         const val MAX_REQUESTS_PER_HOUR = 20
         const val WINDOW_MS = 60 * 60 * 1000L
-    }
+        private const val KEY_REQUESTS = "requests"
+        private const val KEY_BLOCKED_UNTIL = "blocked_until"
 
-    fun canMakeRequest(): Boolean {
-        val now = System.currentTimeMillis()
-        val requests = getRequestTimes().filter { now - it < WINDOW_MS }
-        return requests.size < MAX_REQUESTS_PER_HOUR
-    }
-
-    fun getRemainingRequests(): Int {
-        val now = System.currentTimeMillis()
-        val requests = getRequestTimes().filter { now - it < WINDOW_MS }
-        return (MAX_REQUESTS_PER_HOUR - requests.size).coerceAtLeast(0)
-    }
-
-    fun getNextResetTime(): Long {
-        val requests = getRequestTimes().sorted()
-        if (requests.isEmpty()) return 0
-        val oldestInWindow = requests.filter { System.currentTimeMillis() - it < WINDOW_MS }.minOrNull() ?: return 0
-        return oldestInWindow + WINDOW_MS
-    }
-
-    fun recordRequest() {
-        val now = System.currentTimeMillis()
-        val requests = getRequestTimes().filter { now - it < WINDOW_MS }.toMutableList()
-        requests.add(now)
-        prefs.edit().putString("requests", requests.joinToString(",")).apply()
-    }
-
-    private fun getRequestTimes(): List<Long> {
-        val str = prefs.getString("requests", "") ?: ""
-        if (str.isEmpty()) return emptyList()
-        return str.split(",").mapNotNull { it.toLongOrNull() }
-    }
-
-    fun getStatusText(): String {
-        val remaining = getRemainingRequests()
-        val nextReset = getNextResetTime()
-        return if (remaining > 0) {
-            "$remaining von $MAX_REQUESTS_PER_HOUR Anfragen übrig"
-        } else {
-            val mins = ((nextReset - System.currentTimeMillis()) / 60000).coerceAtLeast(0)
-            "Limit erreicht - Reset in $mins Min"
-        }
+        fun get(context: Context) =
+            RateLimiter(PrefsStore(context.applicationContext.getSharedPreferences("rate_limit", Context.MODE_PRIVATE)))
     }
 }

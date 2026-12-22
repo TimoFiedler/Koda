@@ -33,8 +33,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun getApiKey(): String = context.dataStore.data.first()[apiKeyKey] ?: ""
     suspend fun getVin(): String = context.dataStore.data.first()[vinKey] ?: ""
 
-    suspend fun saveEngineType(type: String) { context.dataStore.edit { it[engineTypeKey] = type } }
-    suspend fun getEngineType(): String = context.dataStore.data.first()[engineTypeKey] ?: "electric"
+    suspend fun saveEngineType(type: EngineType) { context.dataStore.edit { it[engineTypeKey] = type.key } }
+    suspend fun getEngineType(): EngineType = EngineType.fromKey(context.dataStore.data.first()[engineTypeKey])
 
     suspend fun saveAutoTripEnabled(enabled: Boolean) { context.dataStore.edit { it[autoTripKey] = enabled } }
     suspend fun getAutoTripEnabled(): Boolean = context.dataStore.data.first()[autoTripKey] ?: false

@@ -26,11 +26,13 @@
             android:letterSpacing="0.04"
             android:textAllCaps="true" />
 
-        <View
+        <!-- Kein View: RemoteViews erlauben den nicht, das ganze Widget würde nicht geladen -->
+        <ImageView
             android:id="@+id/dotWidget"
             android:layout_width="6dp"
             android:layout_height="6dp"
-            android:background="@drawable/dot_online" />
+            android:contentDescription="@null"
+            android:src="@drawable/dot_online" />
 
     </LinearLayout>
 

@@ -72,8 +72,8 @@ ${String.format("%.1f", effectiveTrip.maxAccel)} m/s² Acc
 ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
         """.trimIndent()
 
-        val engineType = try { kotlinx.coroutines.runBlocking { SettingsRepository(this@TripDetailActivity).getEngineType() } } catch (_: Exception) { "electric" }
-        val cost = CostCalculator.calculate(effectiveTrip, engineType)
+        val engine = kotlinx.coroutines.runBlocking { SettingsRepository(this@TripDetailActivity).getEngineType() }
+        val cost = CostCalculator.calculate(effectiveTrip, engine)
         binding.tvCostDetail.text = "${String.format("%.2f €", cost.costEuro)} - ${cost.efficiency}\n${if (cost.fuelLiters>0) "${String.format("%.2f L", cost.fuelLiters)}" else "${String.format("%.1f kWh", cost.kwh)}"} - ${String.format("%.1f kg CO2", cost.co2Kg)}"
         binding.tvBehavior.text = StatsHelper.getDrivingBehavior(effectiveTrip).entries.joinToString("\n") { "${it.key}: ${it.value}" }
 
