@@ -1,5 +1,21 @@
 package com.skodadash.ultra
 
+import kotlin.math.asin
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+typealias DistanceFunction = (lat1: Double, lon1: Double, lat2: Double, lon2: Double) -> Double
+
+/** Entfernung in Metern auf der Kugel. */
+fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+    val dLat = Math.toRadians(lat2 - lat1)
+    val dLon = Math.toRadians(lon2 - lon1)
+    val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+    return 2 * 6_371_008.8 * asin(sqrt(a.coerceIn(0.0, 1.0)))
+}
+
 data class TripPoint(
     val lat: Double,
     val lon: Double,
@@ -39,8 +55,22 @@ data class TripData(
     val efficiencyScore: Int = 0,
     val notes: String = "",
     val tags: List<String> = emptyList(),
-    val customName: String = ""
+    val customName: String = "",
+    /** Gemessene Standzeit in Sekunden, null = für diese (alte) Fahrt nicht bekannt. */
+    val standingSec: Long? = null,
+    /** Anzahl der Stopps unterwegs, null = nicht bekannt. */
+    val stopCount: Int? = null
 ) {
+    /** Berechnet alle Punktzahlen neu. */
+    fun withScores(): TripData = calculateSportScore().let { sport ->
+        copy(
+            sportScore = sport,
+            score = sport,
+            ecoScore = calculateEcoScore(),
+            efficiencyScore = calculateEfficiencyScore()
+        )
+    }
+
     // Vollversion: Sport Score - mehr Punkte für hohe Geschwindigkeit, hohe G-Kräfte, wenig Bremsen
     fun calculateSportScore(): Int {
         var s = 0
@@ -152,11 +182,6 @@ data class TripData(
         else if (brakeCount > 8) eco -= 8
 
         return eco.coerceIn(0, 100)
-    }
-
-    fun calculateScore(): Int {
-        // Neuer Score = Sport Score, da User mehr Punkte für Geschwindigkeit und G will
-        return calculateSportScore()
     }
 
     fun calculateEfficiencyScore(): Int {

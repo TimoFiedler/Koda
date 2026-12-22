@@ -4,20 +4,28 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.skodadash.ultra.databinding.ActivityTripDetailBinding
 import org.osmdroid.config.Configuration
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
-import java.text.SimpleDateFormat
-import java.util.Locale
+import java.io.IOException
+import kotlin.math.abs
 
 class TripDetailActivity : AppCompatActivity() {
 
+    private companion object {
+        const val TAG = "TripDetailActivity"
+
+        /** So viele Schritte zeigt der Replay höchstens, damit er bei langen Fahrten nicht ewig dauert. */
+        const val REPLAY_STEPS = 500
+    }
+
     private lateinit var binding: ActivityTripDetailBinding
-    private var currentTrip: TripData? = null
     private var isSatellite = true
     private var replayJob: Thread? = null
 
@@ -35,21 +43,12 @@ class TripDetailActivity : AppCompatActivity() {
 
         val tripId = intent.getLongExtra("trip_id", -1)
         if (tripId == -1L) { finish(); return }
-        val trip = TripStorage(this@TripDetailActivity).getTripById(tripId)
+        val trip = TripStorage.get(this@TripDetailActivity).getTripById(tripId)
         if (trip == null) { finish(); return }
-        currentTrip = trip
 
         // If trip has 0 distance but has points, recalculate
-        val effectiveTrip = if (trip.distanceMeters < 5 && trip.points.size > 1) {
-            var dist = 0.0
-            for (i in 1 until trip.points.size) {
-                val a = trip.points[i-1]
-                val b = trip.points[i]
-                val result = FloatArray(1)
-                android.location.Location.distanceBetween(a.lat, a.lon, b.lat, b.lon, result)
-                dist += result[0]
-            }
-            trip.copy(distanceMeters = dist)
+        var effectiveTrip = if (trip.distanceMeters < 5 && trip.points.size > 1) {
+            trip.copy(distanceMeters = trip.points.zipWithNext { a, b -> ActiveTripStore.androidDistance(a.lat, a.lon, b.lat, b.lon) }.sum())
         } else trip
 
         val suggestedName = if (effectiveTrip.customName.isNotEmpty()) effectiveTrip.customName else StatsHelper.suggestTripName(effectiveTrip)
@@ -89,7 +88,7 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
                     "CORNER" -> "Kurve"; "SHARP_CORNER" -> "Scharfe Kurve"
                     "SPEED" -> "Schnell"; else -> t
                 }
-                "$n: ${l.size}x - max ${String.format("%.1f", l.maxOfOrNull { it.value } ?: 0.0)}"
+                "$n: ${l.size}x - max ${String.format("%.1f", l.maxOfOrNull { abs(it.value) } ?: 0.0)}"
             }
         }
 
@@ -106,7 +105,7 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
                 replayJob?.interrupt()
                 binding.btnReplay.text = "Replay"
                 binding.tvReplayInfo.visibility = android.view.View.GONE
-            } else {
+            } else if (effectiveTrip.points.size >= 2) {
                 binding.btnReplay.text = "Stop"
                 binding.tvReplayInfo.visibility = android.view.View.VISIBLE
                 startReplay(effectiveTrip)
@@ -114,11 +113,19 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
         }
 
         binding.btnSaveNote.setOnClickListener {
-            val updated = effectiveTrip.copy(customName = binding.etCustomName.text.toString().trim(), notes = binding.etNotes.text.toString().trim())
-            TripStorage(this@TripDetailActivity).updateTrip(updated)
-            currentTrip = updated
-            Toast.makeText(this@TripDetailActivity, "Gespeichert", Toast.LENGTH_SHORT).show()
-            binding.tvDetailTitle.text = updated.customName.ifEmpty { StatsHelper.suggestTripName(updated) }
+            val customName = binding.etCustomName.text.toString().trim()
+            val notes = binding.etNotes.text.toString().trim()
+            val saved = try {
+                TripStorage.get(this@TripDetailActivity).updateDetails(effectiveTrip.id, customName, notes)
+            } catch (e: IOException) {
+                Log.e(TAG, "Notiz nicht gespeichert", e)
+                false
+            }
+            Toast.makeText(this@TripDetailActivity, if (saved) "Gespeichert" else "Speichern fehlgeschlagen", Toast.LENGTH_SHORT).show()
+            if (saved) {
+                effectiveTrip = effectiveTrip.copy(customName = customName, notes = notes)
+                binding.tvDetailTitle.text = customName.ifEmpty { StatsHelper.suggestTripName(effectiveTrip) }
+            }
         }
 
         binding.btnOpenMaps.setOnClickListener {
@@ -141,9 +148,16 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
         }
 
         binding.btnDeleteTrip.setOnClickListener {
-            TripStorage(this@TripDetailActivity).deleteTrip(effectiveTrip.id)
-            Toast.makeText(this@TripDetailActivity, "Gelöscht", Toast.LENGTH_SHORT).show()
-            finish()
+            AlertDialog.Builder(this@TripDetailActivity)
+                .setTitle("Fahrt löschen")
+                .setMessage("Diese Fahrt wird endgültig gelöscht.")
+                .setPositiveButton("Löschen") { _, _ ->
+                    TripStorage.get(this@TripDetailActivity).deleteTrip(effectiveTrip.id)
+                    Toast.makeText(this@TripDetailActivity, "Gelöscht", Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+                .setNegativeButton("Abbrechen", null)
+                .show()
         }
 
         binding.btnClose.setOnClickListener { finish() }
@@ -180,7 +194,7 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
         Marker(map).also {
             it.position = geoPoints.first()
             it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            it.icon = getDrawable(android.R.drawable.presence_online)?.also { d -> d.setTint(Color.parseColor("#FF30D158")) }
+            it.icon = getDrawable(android.R.drawable.presence_online)?.mutate()?.also { d -> d.setTint(Color.parseColor("#FF30D158")) }
             it.title = "Start"
             map.overlays.add(it)
         }
@@ -189,7 +203,7 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
             Marker(map).also {
                 it.position = geoPoints.last()
                 it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                it.icon = getDrawable(android.R.drawable.presence_busy)?.also { d -> d.setTint(Color.parseColor("#FFFF3B30")) }
+                it.icon = getDrawable(android.R.drawable.presence_busy)?.mutate()?.also { d -> d.setTint(Color.parseColor("#FFFF3B30")) }
                 it.title = "Ziel"
                 map.overlays.add(it)
             }
@@ -205,7 +219,7 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
                     "CORNER" -> "#FF5856D6"; "SHARP_CORNER" -> "#FFAF52DE"
                     "SPEED" -> "#FF6ECFC3"; else -> "#FFFFFFFF"
                 }
-                it.icon = getDrawable(android.R.drawable.presence_invisible)?.also { d -> d.setTint(Color.parseColor(color)) }
+                it.icon = getDrawable(android.R.drawable.presence_invisible)?.mutate()?.also { d -> d.setTint(Color.parseColor(color)) }
                 it.title = "${ev.type} ${String.format("%.1f", ev.value)}"
                 it.snippet = "${ev.speedKmh.toInt()} km/h"
                 it.setOnMarkerClickListener { _, _ ->
@@ -241,24 +255,25 @@ ${String.format("%.1f", effectiveTrip.maxBrake)} m/s² Brake
     private fun startReplay(trip: TripData) {
         if (trip.points.size < 2) return
         val map = binding.mapSatellite
+        val points = TrackThinner.thin(trip.points, REPLAY_STEPS)
         replayJob = Thread {
-            for (i in trip.points.indices) {
+            for (i in points.indices) {
                 if (Thread.interrupted()) break
-                val pt = trip.points[i]
+                val pt = points[i]
                 runOnUiThread {
-                    binding.tvReplayInfo.text = "${i+1}/${trip.points.size} - ${pt.speedKmh.toInt()} km/h - ${String.format("%.1f", pt.lat)} ${String.format("%.1f", pt.lon)}"
+                    binding.tvReplayInfo.text = "${i+1}/${points.size} - ${pt.speedKmh.toInt()} km/h - ${String.format("%.1f", pt.lat)} ${String.format("%.1f", pt.lon)}"
                     map.controller.animateTo(GeoPoint(pt.lat, pt.lon))
                     map.overlays.removeIf { it is Marker && it.title == "REPLAY" }
                     Marker(map).also {
                         it.position = GeoPoint(pt.lat, pt.lon)
                         it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        it.icon = getDrawable(android.R.drawable.presence_online)?.also { d -> d.setTint(Color.parseColor("#FFFFCC02")) }
+                        it.icon = getDrawable(android.R.drawable.presence_online)?.mutate()?.also { d -> d.setTint(Color.parseColor("#FFFFCC02")) }
                         it.title = "REPLAY"
                         map.overlays.add(it)
                     }
                     map.invalidate()
                 }
-                try { Thread.sleep(100) } catch (_: Exception) { break }
+                try { Thread.sleep(100) } catch (_: InterruptedException) { break } // Stop gedrückt
             }
             runOnUiThread {
                 binding.btnReplay.text = "Replay"

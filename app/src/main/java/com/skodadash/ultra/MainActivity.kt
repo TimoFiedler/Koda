@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
@@ -21,18 +22,26 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.tabs.TabLayout
 import com.skodadash.ultra.databinding.ActivityMainBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
 
 class MainActivity : AppCompatActivity() {
+
+    private companion object {
+        const val TAG = "MainActivity"
+    }
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var settings: SettingsRepository
     private lateinit var api: SkodaApi
     private var trackingJob: Job? = null
     private var currentTab = 0
+    private var reloadTrips: (() -> Unit)? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -72,6 +81,8 @@ class MainActivity : AppCompatActivity() {
         ).filter { ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED }
         if (perms.isNotEmpty()) permissionLauncher.launch(perms.toTypedArray())
 
+        lifecycleScope.launch { recoverInterruptedTrip() }
+
         lifecycleScope.launch {
             val apiKey = settings.getApiKey()
             val vin = settings.getVin()
@@ -105,6 +116,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Nach dem Löschen oder Umbenennen in der Detailansicht wäre die Liste sonst veraltet
+        if (currentTab == 1) reloadTrips?.invoke()
         lifecycleScope.launch { applyCustomColors() }
     }
 
@@ -137,6 +150,26 @@ class MainActivity : AppCompatActivity() {
             // Force black for dark reference, ignore custom bg if empty check? Keep custom but dashboard forced black
             binding.root.setBackgroundColor(Color.parseColor("#FF000000"))
         } catch (_: Exception) {}
+    }
+
+    private fun askForLocation() {
+        Toast.makeText(this, "Bitte genauen Standort freigeben, ohne GPS geht keine Aufzeichnung", Toast.LENGTH_LONG).show()
+        permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+
+    /** Setzt eine von Android abgebrochene Fahrt fort oder schließt sie ab, wenn sie länger her ist. */
+    private suspend fun recoverInterruptedTrip() {
+        if (TripService.isRunning) return
+        try {
+            val activeTrip = ActiveTripStore.get(this)
+            val restored = withContext(Dispatchers.IO) { activeTrip.load() } ?: return
+            if (ActiveTripStore.canResume(restored.savedAt, System.currentTimeMillis()) && TripControl.resumeTrip(this)) return
+            withContext(Dispatchers.IO) { activeTrip.finishInto(TripStorage.get(this@MainActivity)) }
+            Toast.makeText(this, "Unterbrochene Fahrt wurde gesichert", Toast.LENGTH_LONG).show()
+            if (currentTab == 1) reloadTrips?.invoke()
+        } catch (e: IOException) {
+            Log.e(TAG, "Unterbrochene Fahrt konnte nicht gesichert werden", e)
+        }
     }
 
     private fun showLogin() {
@@ -343,15 +376,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnStartTrip.setOnClickListener {
-            val intent = Intent(this@MainActivity, TripService::class.java).also { it.action = TripService.ACTION_START }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-            Toast.makeText(this@MainActivity, "Gestartet - nur GPS", Toast.LENGTH_SHORT).show()
+            if (TripControl.startTrip(this@MainActivity)) {
+                Toast.makeText(this@MainActivity, "Gestartet - nur GPS", Toast.LENGTH_SHORT).show()
+            } else {
+                askForLocation()
+            }
             updateTrackingButtons()
         }
 
         btnStopTrip.setOnClickListener {
-            val intent = Intent(this@MainActivity, TripService::class.java).also { it.action = TripService.ACTION_STOP }
-            startService(intent)
+            TripControl.stopTrip(this@MainActivity)
             Toast.makeText(this@MainActivity, "Beendet", Toast.LENGTH_SHORT).show()
             updateTrackingButtons()
         }
@@ -403,55 +437,37 @@ class MainActivity : AppCompatActivity() {
         val tvCost = view.findViewById<TextView>(R.id.tvCost)
         val btnClear = view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnClearTrips)
 
-        fun loadTrips() {
+        fun showTripData(loaded: TripLoadResult) {
             container.removeAllViews()
-            val storage = TripStorage(this@MainActivity)
-            val trips = storage.getTrips()
-            val tripsReversed = trips.reversed()
+            val trips = loaded.trips
+            val stats = TripStats(trips)
+            val totalDurMin = stats.totalMinutes
 
-            val totalKm = storage.getTotalDistance() / 1000.0
-            val totalDurMin = storage.getTotalDuration() / 60
-            val avgDist = if (trips.isNotEmpty()) totalKm / trips.size else 0.0
-            val maxSpeed = trips.maxOfOrNull { it.maxSpeedKmh } ?: 0.0
-            val maxBrake = trips.maxOfOrNull { it.maxBrake } ?: 0.0
-            val maxAccel = trips.maxOfOrNull { it.maxAccel } ?: 0.0
-            val maxG = trips.maxOfOrNull { it.maxG } ?: 0.0
-
-            val allEvents = trips.flatMap { it.events }
-            val leftCurves = allEvents.count { it.type.contains("CORNER") && it.value < 0 }
-            val rightCurves = allEvents.count { it.type.contains("CORNER") && it.value >= 0 }
-            val brakes = allEvents.count { it.type.contains("BRAKE") }
-            val laneChanges = allEvents.count { it.type.contains("CORNER") }
-
-            val totalCurve = leftCurves + rightCurves
-            val leftPct = if (totalCurve > 0) leftCurves * 100.0 / totalCurve else 50.0
-            val rightPct = 100.0 - leftPct
-
-            tvTotalDistance.text = String.format("%.1f km", totalKm)
+            tvTotalDistance.text = String.format("%.1f km", stats.totalKm)
             tvTotalDuration.text = if (totalDurMin < 60) "${totalDurMin}m" else "${totalDurMin/60}h ${totalDurMin%60}m"
-            tvStandzeit.text = "${(totalDurMin * 0.2).toInt()}m"
+            tvStandzeit.text = stats.standingMinutes?.let { "${it}m" } ?: "--"
             tvTotalTrips.text = "${trips.size}"
-            tvMaxSpeed.text = "${maxSpeed.toInt()} km/h"
+            tvMaxSpeed.text = "${stats.maxSpeedKmh.toInt()} km/h"
 
-            tvLeftCurves.text = "$leftCurves"
-            tvRightCurves.text = "$rightCurves"
-            tvBrakes.text = "$brakes"
-            tvLaneChanges.text = "$laneChanges"
+            tvLeftCurves.text = "${stats.leftCurves}"
+            tvRightCurves.text = "${stats.rightCurves}"
+            tvBrakes.text = "${stats.brakes}"
+            tvLaneChanges.text = "${stats.leftCurves + stats.rightCurves}"
 
+            val leftPct = stats.leftPercent
+            val rightPct = 100.0 - leftPct
             tvCurveLeft.text = String.format("%.1f%%", leftPct)
             tvCurveRight.text = String.format("%.1f%%", rightPct)
-            try {
-                tvCurveLeft.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, leftPct.toFloat().coerceAtLeast(10f))
-                tvCurveRight.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, rightPct.toFloat().coerceAtLeast(10f))
-            } catch (_: Exception) {}
+            tvCurveLeft.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, leftPct.toFloat().coerceAtLeast(10f))
+            tvCurveRight.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, rightPct.toFloat().coerceAtLeast(10f))
 
-            tvMaxBrake.text = String.format("%.1f m/s²", maxBrake)
-            tvMaxAccel.text = String.format("%.1f m/s²", maxAccel)
-            tvMaxG.text = String.format("%.2f G", maxG)
+            tvMaxBrake.text = String.format("%.1f m/s²", stats.maxBrake)
+            tvMaxAccel.text = String.format("%.1f m/s²", stats.maxAccel)
+            tvMaxG.text = String.format("%.2f G", stats.maxG)
 
             tvTotalTrips2.text = "${trips.size}"
-            tvTotalStops.text = "$brakes"
-            tvAvgDistance.text = String.format("%.1f km", avgDist)
+            tvTotalStops.text = stats.stops?.toString() ?: "--"
+            tvAvgDistance.text = String.format("%.1f km", stats.averageKm)
             tvTotalDuration2.text = if (totalDurMin < 60) "${totalDurMin}m" else "${totalDurMin/60}h"
 
             val daily = StatsHelper.getLast7Days(trips)
@@ -459,9 +475,9 @@ class MainActivity : AppCompatActivity() {
             val weekly = StatsHelper.getWeeklySummary(trips)
             tvWeeklySummary.text = "${String.format("%.1f km", weekly.totalKm)} diese Woche"
 
-            tvTotalScore.text = "${storage.getTotalScore()} Punkte"
-            tvLevel.text = storage.getLevel()
-            tvStatsDetail.text = "${String.format("%.1f km", totalKm)}"
+            tvTotalScore.text = "${stats.totalScore} Punkte"
+            tvLevel.text = stats.level
+            tvStatsDetail.text = String.format("%.1f km", stats.totalKm)
 
             val (unlocked, totalAch) = AchievementsHelper.getUnlockedCount(trips)
             tvAchievementsCount.text = "$unlocked/$totalAch Erfolge"
@@ -476,49 +492,69 @@ class MainActivity : AppCompatActivity() {
                 tvCost.text = "${String.format("%.2f €", costTotal.costEuro)} • ${String.format("%.0f kg CO2", costTotal.co2Kg)}"
             }
 
-            if (trips.isEmpty()) {
-                tvEmpty.visibility = View.VISIBLE
-                tvEmpty.text = "Noch keine Fahrten.\n\nTracking minimal und genau: Nur GPS, Filter <30m, 1-200m Distanz"
-            } else {
-                tvEmpty.visibility = View.GONE
-                tripsReversed.take(50).forEach { trip ->
-                    val tile = layoutInflater.inflate(R.layout.item_trip_tile, container, false)
-                    val tvDate = tile.findViewById<TextView>(R.id.tvTileDate)
-                    val tvType = tile.findViewById<TextView>(R.id.tvTileType)
-                    val tvDist = tile.findViewById<TextView>(R.id.tvTileDistance)
-                    val tvDur = tile.findViewById<TextView>(R.id.tvTileDuration)
-                    val tvScore = tile.findViewById<TextView>(R.id.tvTileScore)
-                    val tvEco = tile.findViewById<TextView>(R.id.tvTileEco)
-                    val tvSpeed = tile.findViewById<TextView>(R.id.tvTileSpeed)
-                    val tvEvents = tile.findViewById<TextView>(R.id.tvTileEvents)
+            tvEmpty.text = when {
+                loaded.unreadable > 0 -> "Ein Teil der Fahrten ist beschädigt und wird nicht angezeigt. Die Daten liegen weiter auf dem Gerät."
+                trips.isEmpty() -> "Noch keine Fahrten.\n\nTracking minimal und genau: Nur GPS, Filter <30m, 1-200m Distanz"
+                else -> ""
+            }
+            tvEmpty.visibility = if (tvEmpty.text.isEmpty()) View.GONE else View.VISIBLE
+            trips.reversed().take(50).forEach { trip ->
+                val tile = layoutInflater.inflate(R.layout.item_trip_tile, container, false)
+                val tvDate = tile.findViewById<TextView>(R.id.tvTileDate)
+                val tvType = tile.findViewById<TextView>(R.id.tvTileType)
+                val tvDist = tile.findViewById<TextView>(R.id.tvTileDistance)
+                val tvDur = tile.findViewById<TextView>(R.id.tvTileDuration)
+                val tvScore = tile.findViewById<TextView>(R.id.tvTileScore)
+                val tvEco = tile.findViewById<TextView>(R.id.tvTileEco)
+                val tvSpeed = tile.findViewById<TextView>(R.id.tvTileSpeed)
+                val tvEvents = tile.findViewById<TextView>(R.id.tvTileEvents)
 
-                    val displayName = trip.customName.ifEmpty { StatsHelper.suggestTripName(trip) }
-                    tvDate.text = displayName
-                    tvType.text = "${if (trip.isAuto) "Auto" else "Manuell"} - ${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.GERMANY).format(java.util.Date(trip.startTime))}"
-                    tvDist.text = "${String.format("%.1f km", trip.distanceMeters/1000)}"
-                    tvDur.text = "${trip.durationSec/60} Min"
-                    tvScore.text = "${trip.score} Pkt"
-                    tvEco.text = trip.getDrivingStyle()
-                    tvSpeed.text = "${trip.maxSpeedKmh.toInt()} km/h max"
-                    tvEvents.text = "${trip.events.size} Events - ${if (trip.notes.isNotEmpty()) "Notiz: ${trip.notes.take(20)}" else "Tippe für Karte + Replay"}"
+                val displayName = trip.customName.ifEmpty { StatsHelper.suggestTripName(trip) }
+                tvDate.text = displayName
+                tvType.text = "${if (trip.isAuto) "Auto" else "Manuell"} - ${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.GERMANY).format(java.util.Date(trip.startTime))}"
+                tvDist.text = "${String.format("%.1f km", trip.distanceMeters/1000)}"
+                tvDur.text = "${trip.durationSec/60} Min"
+                tvScore.text = "${trip.score} Pkt"
+                tvEco.text = trip.getDrivingStyle()
+                tvSpeed.text = "${trip.maxSpeedKmh.toInt()} km/h max"
+                tvEvents.text = "${trip.events.size} Events - ${if (trip.notes.isNotEmpty()) "Notiz: ${trip.notes.take(20)}" else "Tippe für Karte + Replay"}"
 
-                    val accent = getSharedPreferences("theme_cache", MODE_PRIVATE).getInt("accent_color", Color.parseColor("#8B7355"))
-                    tvScore.setTextColor(accent)
+                val accent = getSharedPreferences("theme_cache", MODE_PRIVATE).getInt("accent_color", Color.parseColor("#8B7355"))
+                tvScore.setTextColor(accent)
 
-                    tile.setOnClickListener {
-                        val intent = Intent(this@MainActivity, TripDetailActivity::class.java).also { it.putExtra("trip_id", trip.id) }
-                        startActivity(intent)
-                    }
-                    container.addView(tile)
+                tile.setOnClickListener {
+                    val intent = Intent(this@MainActivity, TripDetailActivity::class.java).also { it.putExtra("trip_id", trip.id) }
+                    startActivity(intent)
+                }
+                container.addView(tile)
+            }
+        }
+
+        fun loadTrips() {
+            lifecycleScope.launch {
+                try {
+                    showTripData(withContext(Dispatchers.IO) { TripStorage.get(this@MainActivity).loadAll() })
+                } catch (e: IOException) {
+                    Log.e(TAG, "Fahrten nicht lesbar", e)
+                    tvEmpty.visibility = View.VISIBLE
+                    tvEmpty.text = "Fahrten können gerade nicht gelesen werden. Ist der Speicher voll?"
                 }
             }
         }
 
         loadTrips()
+        reloadTrips = { loadTrips() }
         btnClear.setOnClickListener {
-            TripStorage(this@MainActivity).clearAll()
-            loadTrips()
-            Toast.makeText(this@MainActivity, "Gelöscht", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Verlauf löschen")
+                .setMessage("Alle Fahrten werden endgültig gelöscht.")
+                .setPositiveButton("Löschen") { _, _ ->
+                    TripStorage.get(this@MainActivity).clearAll()
+                    loadTrips()
+                    Toast.makeText(this@MainActivity, "Gelöscht", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Abbrechen", null)
+                .show()
         }
     }
 
@@ -688,7 +724,7 @@ class MainActivity : AppCompatActivity() {
                 getSharedPreferences("rate_limit", MODE_PRIVATE).edit().clear().apply()
                 getSharedPreferences("theme_cache", MODE_PRIVATE).edit().clear().apply()
                 getSharedPreferences("settings_cache", MODE_PRIVATE).edit().clear().apply()
-                TripStorage(this@MainActivity).clearAll()
+                TripStorage.get(this@MainActivity).clearAll()
                 Toast.makeText(this@MainActivity, "Abgemeldet", Toast.LENGTH_SHORT).show()
                 showLogin()
             }

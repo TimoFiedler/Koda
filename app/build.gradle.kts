@@ -41,4 +41,9 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("org.osmdroid:osmdroid-android:6.1.18")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
+    // android.jar enthält für Unit-Tests nur leere Hüllen von org.json
+    testImplementation("org.json:json:20231013")
 }
