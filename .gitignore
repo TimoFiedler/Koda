@@ -1,0 +1,32 @@
+# Gradle und Build-Ausgaben
+.gradle/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+
+# Lokale Konfiguration
+local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Signaturschlüssel und Zugangsdaten gehören nie ins öffentliche Repo
+*.jks
+*.keystore
+*.p12
+keystore.properties
+secrets.properties
+.env
+
+# Gebaute Pakete und Logs
+*.apk
+*.aab
+*.hprof
+*.log
+
+.DS_Store
+Thumbs.db
