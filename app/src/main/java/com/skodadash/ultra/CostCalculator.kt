@@ -18,12 +18,12 @@ object CostCalculator {
         val efficiency: String
     )
 
-    fun calculate(trip: TripData, engineType: String): CostResult {
+    fun calculate(trip: TripData, engine: EngineType): CostResult {
         val km = trip.distanceMeters / 1000.0
         if (km <= 0) return CostResult(0.0, 0.0, 0.0, 0.0, "Keine Distanz")
 
-        return when (engineType) {
-            "combustion" -> {
+        return when (engine) {
+            EngineType.COMBUSTION -> {
                 // Verbrauch abhängig von Fahrstil
                 val factor = when {
                     trip.avgSpeedKmh > 120 -> 1.3
@@ -47,7 +47,7 @@ object CostCalculator {
                 }
                 CostResult(liters, 0.0, cost, co2, eff)
             }
-            "electric" -> {
+            EngineType.ELECTRIC -> {
                 val factor = when {
                     trip.avgSpeedKmh > 120 -> 1.4
                     trip.avgSpeedKmh > 100 -> 1.2
@@ -70,7 +70,7 @@ object CostCalculator {
                 }
                 CostResult(0.0, kwh, cost, co2, eff)
             }
-            else -> { // hybrid
+            EngineType.HYBRID -> {
                 val fuelLiters = km * AVG_HYBRID_CONSUMPTION_FUEL / 100.0 * 0.9
                 val kwh = km * AVG_HYBRID_CONSUMPTION_ELECTRIC / 100.0 * 0.9
                 val cost = fuelLiters * FUEL_PRICE_PER_L + kwh * ELECTRIC_PRICE_PER_KWH
@@ -80,13 +80,13 @@ object CostCalculator {
         }
     }
 
-    fun calculateTotal(trips: List<TripData>, engineType: String): CostResult {
+    fun calculateTotal(trips: List<TripData>, engine: EngineType): CostResult {
         var totalFuel = 0.0
         var totalKwh = 0.0
         var totalCost = 0.0
         var totalCo2 = 0.0
         trips.forEach {
-            val r = calculate(it, engineType)
+            val r = calculate(it, engine)
             totalFuel += r.fuelLiters
             totalKwh += r.kwh
             totalCost += r.costEuro

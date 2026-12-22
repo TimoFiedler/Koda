@@ -49,7 +49,7 @@
                 <com.google.android.material.card.MaterialCardView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" app:cardCornerRadius="20dp" app:cardElevation="0dp" android:backgroundTint="#FF1C1C1E" android:layout_marginEnd="6dp">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
                         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
-                            <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_distance" android:tint="#FF8E8E93" android:layout_marginEnd="6dp" />
+                            <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_distance" app:tint="#FF8E8E93" android:layout_marginEnd="6dp" />
                             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Distanz" android:textSize="11sp" android:textColor="#FF8E8E93" />
                         </LinearLayout>
                         <TextView android:id="@+id/tvDetailStats" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#FFFFFFFF" android:lineSpacingExtra="3dp" />
@@ -58,7 +58,7 @@
                 <com.google.android.material.card.MaterialCardView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" app:cardCornerRadius="20dp" app:cardElevation="0dp" android:backgroundTint="#FF1C1C1E" android:layout_marginStart="6dp">
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
                         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
-                            <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_gforce" android:tint="#FF8E8E93" android:layout_marginEnd="6dp" />
+                            <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_gforce" app:tint="#FF8E8E93" android:layout_marginEnd="6dp" />
                             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Score" android:textSize="11sp" android:textColor="#FF8E8E93" />
                         </LinearLayout>
                         <TextView android:id="@+id/tvDetailScores" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#FFFFFFFF" android:lineSpacingExtra="3dp" />

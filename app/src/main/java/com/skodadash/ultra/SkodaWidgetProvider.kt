@@ -3,9 +3,9 @@ package com.skodadash.ultra
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.view.View
 import android.widget.RemoteViews
 
@@ -17,29 +17,29 @@ class SkodaWidgetProvider : AppWidgetProvider() {
         }
     }
 
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        appWidgetIds.forEach { context.deleteSharedPreferences("widget_config_$it") }
+    }
+
     companion object {
-        private fun parseHex(hex: String): Int? {
-            return try {
-                if (hex.isBlank()) null else {
-                    val cleaned = hex.trim()
-                    if (cleaned.startsWith("#")) Color.parseColor(cleaned) else null
-                }
-            } catch (_: Exception) { null }
+        /** Nach jedem Abruf aufrufen, sonst zeigt das Widget bis zu 30 Minuten alte Werte. */
+        fun updateAll(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            manager.getAppWidgetIds(ComponentName(context, SkodaWidgetProvider::class.java)).forEach { updateWidget(context, manager, it) }
         }
 
         fun updateWidget(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
+            appWidgetManager.updateAppWidget(widgetId, buildViews(context, widgetId))
+        }
+
+        fun buildViews(context: Context, widgetId: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_skoda)
-            val dataPrefs = context.getSharedPreferences("widget_data", Context.MODE_PRIVATE)
+            val cache = VehicleCache.get(context)
+            val data = cache.load()?.data
             val configPrefs = context.getSharedPreferences("widget_config_$widgetId", Context.MODE_PRIVATE)
 
-            val battery = dataPrefs.getInt("battery", -1)
-            val range = dataPrefs.getInt("range", -1)
-            val odo = dataPrefs.getInt("odometer", -1)
-            val locked = dataPrefs.getBoolean("locked", false)
-            val hasLockData = dataPrefs.contains("locked")
-            val charging = dataPrefs.getString("charging", "") ?: ""
-            val name = dataPrefs.getString("name", "Skoda") ?: "Skoda"
-            val engineType = dataPrefs.getString("engine_type", "electric") ?: "electric"
+            val engine = cache.engine
+            val level = VehicleText.level(data, engine)
 
             val showName = configPrefs.getBoolean("show_name", true)
             val showBattery = configPrefs.getBoolean("show_battery", true)
@@ -64,7 +64,10 @@ class SkodaWidgetProvider : AppWidgetProvider() {
             }
             views.setInt(R.id.widgetRoot, "setBackgroundResource", bgRes)
 
-            val isDark = bgStyle == "dark"
+            val customBg = ColorHelper.parseColor(customBgHex)
+            if (customBg != null) views.setInt(R.id.widgetRoot, "setBackgroundColor", customBg)
+
+            val isDark = if (customBg != null) ColorHelper.isDark(customBg) else bgStyle == "dark"
             var titleColor = if (isDark) 0xFFFFFEF9.toInt() else 0xFF3E2723.toInt()
             var secondaryColor = if (isDark) 0xFFBCAAA4.toInt() else 0xFF8D6E63.toInt()
             var accentTextColor = when (accentColor) {
@@ -75,8 +78,8 @@ class SkodaWidgetProvider : AppWidgetProvider() {
                 else -> if (isDark) 0xFFD7CCC8.toInt() else 0xFF8B7355.toInt()
             }
 
-            parseHex(customTextHex)?.let { titleColor = it; secondaryColor = it }
-            parseHex(customAccentHex)?.let { accentTextColor = it }
+            ColorHelper.parseColor(customTextHex)?.let { titleColor = it; secondaryColor = it }
+            ColorHelper.parseColor(customAccentHex)?.let { accentTextColor = it }
 
             val batteryTextSize = when (textSize) {
                 "small" -> 18f
@@ -91,19 +94,15 @@ class SkodaWidgetProvider : AppWidgetProvider() {
 
             if (showName && layoutStyle != "minimal") {
                 views.setViewVisibility(R.id.tvWidgetTitle, View.VISIBLE)
-                views.setTextViewText(R.id.tvWidgetTitle, name.uppercase())
+                views.setTextViewText(R.id.tvWidgetTitle, (data?.name ?: VehicleParser.DEFAULT_NAME).uppercase())
                 views.setTextColor(R.id.tvWidgetTitle, titleColor)
             } else {
                 views.setViewVisibility(R.id.tvWidgetTitle, View.GONE)
             }
 
-            if (showBattery && battery >= 0) {
+            if (showBattery && level.percent != null) {
                 views.setViewVisibility(R.id.tvWidgetBattery, View.VISIBLE)
-                val label = when (engineType) {
-                    "combustion" -> "$battery% Tank"
-                    "hybrid" -> "$battery% Akku"
-                    else -> "$battery%"
-                }
+                val label = if (level.label == VehicleText.CHARGE_LEVEL) "${level.percent}%" else "${level.percent}% ${level.label}"
                 views.setTextViewText(R.id.tvWidgetBattery, label)
                 views.setTextColor(R.id.tvWidgetBattery, titleColor)
                 views.setFloat(R.id.tvWidgetBattery, "setTextSize", batteryTextSize)
@@ -111,37 +110,33 @@ class SkodaWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.tvWidgetBattery, View.GONE)
             }
 
-            if (showRange && range >= 0 && layoutStyle != "minimal") {
+            if (showRange && data?.rangeKm != null && layoutStyle != "minimal") {
                 views.setViewVisibility(R.id.tvWidgetRange, View.VISIBLE)
-                views.setTextViewText(R.id.tvWidgetRange, "$range km Reichweite")
+                views.setTextViewText(R.id.tvWidgetRange, "${VehicleText.kilometers(data.rangeKm)} Reichweite")
                 views.setTextColor(R.id.tvWidgetRange, secondaryColor)
                 views.setFloat(R.id.tvWidgetRange, "setTextSize", rangeTextSize)
             } else {
                 views.setViewVisibility(R.id.tvWidgetRange, View.GONE)
             }
 
-            if (showOdo && odo >= 0 && layoutStyle == "detailed") {
+            if (showOdo && data?.odometerKm != null && layoutStyle == "detailed") {
                 views.setViewVisibility(R.id.tvWidgetOdo, View.VISIBLE)
-                views.setTextViewText(R.id.tvWidgetOdo, "$odo km")
+                views.setTextViewText(R.id.tvWidgetOdo, VehicleText.kilometers(data.odometerKm))
+                views.setTextColor(R.id.tvWidgetOdo, secondaryColor)
             } else {
                 views.setViewVisibility(R.id.tvWidgetOdo, View.GONE)
             }
 
-            if (showLock && hasLockData && layoutStyle != "minimal") {
+            if (showLock && data != null && layoutStyle != "minimal") {
                 views.setViewVisibility(R.id.tvWidgetLock, View.VISIBLE)
-                views.setTextViewText(R.id.tvWidgetLock, if (locked) "Verriegelt" else "Offen")
+                views.setTextViewText(R.id.tvWidgetLock, VehicleText.lock(data.doorsLocked))
+                views.setTextColor(R.id.tvWidgetLock, secondaryColor)
             } else {
                 views.setViewVisibility(R.id.tvWidgetLock, View.GONE)
             }
 
-            val chargingText = when (charging) {
-                "CHARGING" -> "Laden"
-                "CHARGED" -> "Vollstaendig"
-                "READY_FOR_CHARGING" -> "Bereit"
-                "CONSERVING" -> "Erhaltung"
-                "CHARGING_INTERRUPTED" -> "Unterbrochen"
-                else -> ""
-            }
+            // Nur Zustände mit deutschem Text zeigen, nicht den Rohwert der API
+            val chargingText = VehicleText.charging(data?.chargingState).takeIf { it != data?.chargingState }.orEmpty()
             if (showCharging && chargingText.isNotEmpty()) {
                 views.setViewVisibility(R.id.tvWidgetCharging, View.VISIBLE)
                 views.setTextViewText(R.id.tvWidgetCharging, chargingText)
@@ -153,8 +148,7 @@ class SkodaWidgetProvider : AppWidgetProvider() {
             val intent = Intent(context, MainActivity::class.java)
             val pending = PendingIntent.getActivity(context, widgetId, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             views.setOnClickPendingIntent(R.id.widgetRoot, pending)
-
-            appWidgetManager.updateAppWidget(widgetId, views)
+            return views
         }
     }
 }

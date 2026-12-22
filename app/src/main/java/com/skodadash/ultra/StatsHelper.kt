@@ -8,31 +8,29 @@ object StatsHelper {
     data class DailyStat(val date: String, val distanceKm: Double, val score: Int, val trips: Int)
     data class WeeklySummary(val totalKm: Double, val totalScore: Int, val avgSpeed: Double, val trips: Int, val bestTrip: TripData?)
 
-    fun getLast7Days(trips: List<TripData>): List<DailyStat> {
+    fun getLast7Days(trips: List<TripData>, now: Long = System.currentTimeMillis()): List<DailyStat> {
         val sdf = SimpleDateFormat("dd.MM", Locale.GERMANY)
-        val calendar = Calendar.getInstance()
-        val result = mutableListOf<DailyStat>()
-
-        for (i in 6 downTo 0) {
-            calendar.time = Date()
-            calendar.add(Calendar.DAY_OF_YEAR, -i)
-            val startOfDay = calendar.apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis
-            val endOfDay = calendar.apply { set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59) }.timeInMillis
-
-            val dayTrips = trips.filter { it.startTime in startOfDay..endOfDay }
-            val dist = dayTrips.sumOf { it.distanceMeters } / 1000.0
-            val score = dayTrips.sumOf { it.score }
-
-            result.add(DailyStat(sdf.format(Date(startOfDay)), dist, score, dayTrips.size))
+        return (6 downTo 0).map { daysAgo ->
+            val start = startOfDay(now, -daysAgo)
+            // Ende ist der Beginn des nächsten Tages, sonst fehlt die letzte Sekunde
+            val end = startOfDay(now, -daysAgo + 1)
+            val dayTrips = trips.filter { it.startTime in start until end }
+            DailyStat(sdf.format(Date(start)), dayTrips.sumOf { it.distanceMeters } / 1000.0, dayTrips.sumOf { it.score }, dayTrips.size)
         }
-        return result
     }
 
-    fun getWeeklySummary(trips: List<TripData>): WeeklySummary {
-        val calendar = Calendar.getInstance()
-        calendar.add(Calendar.DAY_OF_YEAR, -7)
-        val weekAgo = calendar.timeInMillis
-        val weekTrips = trips.filter { it.startTime >= weekAgo }
+    private fun startOfDay(now: Long, offsetDays: Int): Long = Calendar.getInstance().apply {
+        timeInMillis = now
+        add(Calendar.DAY_OF_YEAR, offsetDays)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    /** Die letzten 7 Tage einschließlich heute, passend zum Diagramm darüber. */
+    fun getWeeklySummary(trips: List<TripData>, now: Long = System.currentTimeMillis()): WeeklySummary {
+        val weekTrips = trips.filter { it.startTime >= startOfDay(now, -6) }
 
         return WeeklySummary(
             totalKm = weekTrips.sumOf { it.distanceMeters } / 1000.0,
@@ -104,8 +102,6 @@ object StatsHelper {
             distance < 150 -> "Langstrecke"
             else -> "Roadtrip"
         }
-
-        val style = trip.getDrivingStyle()
 
         return if (dayOfWeek == Calendar.SATURDAY || dayOfWeek == Calendar.SUNDAY) {
             "Wochenende $distName"

@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Bis Android 11. Nur die aufgeführten Dateien werden gesichert: die Fahrten.
+  API-Key, FIN und Fahrzeugdaten bleiben auf dem Gerät.
+-->
 <full-backup-content>
-    <exclude domain="sharedpref" path="." />
+    <include domain="file" path="trips/" />
+    <!-- Alter Speicherort bis Version 6.2, falls noch nicht übernommen -->
+    <include domain="sharedpref" path="trips.xml" />
 </full-backup-content>

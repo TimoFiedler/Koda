@@ -6,7 +6,9 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.widget.EditText
 import android.widget.ImageView
@@ -21,30 +23,50 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.tabs.TabLayout
 import com.skodadash.ultra.databinding.ActivityMainBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.security.GeneralSecurityException
 
 class MainActivity : AppCompatActivity() {
 
+    private companion object {
+        const val TAG = "MainActivity"
+    }
+
     private lateinit var binding: ActivityMainBinding
     private lateinit var settings: SettingsRepository
-    private lateinit var api: SkodaApi
+    private lateinit var vehicles: VehicleRepository
     private var trackingJob: Job? = null
     private var currentTab = 0
+    private var reloadTrips: (() -> Unit)? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
+    ) { result ->
+        // Beim allerersten Start läuft die Abfrage noch, während die Erkennung schon starten wollte
+        if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
+            lifecycleScope.launch { if (settings.getAutoTripEnabled() && !AutoTripService.isRunning) enableAuto() }
+        }
+    }
+
+    private val backgroundLocationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) AutoStartNotice.hide(this)
+    }
 
     private val imagePickerLauncher = registerForActivityResult(
-        ActivityResultContracts.GetContent()
+        ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         uri?.let {
             try {
                 contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: Exception) {}
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Bild ist nach einem Neustart nicht mehr lesbar", e)
+            }
             lifecycleScope.launch {
                 settings.saveProfileImageUri(it.toString())
                 Toast.makeText(this@MainActivity, "Profilbild gespeichert", Toast.LENGTH_SHORT).show()
@@ -59,32 +81,31 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         settings = SettingsRepository(this@MainActivity)
-        api = SkodaApi(settings, this@MainActivity)
+        vehicles = VehicleRepository.get(this)
 
         lifecycleScope.launch {
             applyCustomColors()
         }
 
-        val perms = listOf(
+        val perms = listOfNotNull(
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.POST_NOTIFICATIONS
+            Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU }
         ).filter { ContextCompat.checkSelfPermission(this@MainActivity, it) != PackageManager.PERMISSION_GRANTED }
         if (perms.isNotEmpty()) permissionLauncher.launch(perms.toTypedArray())
 
+        lifecycleScope.launch { recoverInterruptedTrip() }
+
         lifecycleScope.launch {
+            // Das Widget liest den Antrieb aus dem Zwischenspeicher
+            VehicleCache.get(this@MainActivity).engine = settings.getEngineType()
             val apiKey = settings.getApiKey()
             val vin = settings.getVin()
             if (apiKey.isEmpty() || vin.isEmpty()) {
                 showLogin()
             } else {
                 showDashboard()
-                if (settings.getAutoTripEnabled()) {
-                    try {
-                        val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_START }
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-                    } catch (_: Exception) {}
-                }
+                if (settings.getAutoTripEnabled()) enableAuto()
             }
         }
 
@@ -105,6 +126,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Nach dem Löschen oder Umbenennen in der Detailansicht wäre die Liste sonst veraltet
+        if (currentTab == 1) reloadTrips?.invoke()
         lifecycleScope.launch { applyCustomColors() }
     }
 
@@ -114,29 +137,65 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun applyCustomColors() {
-        try {
-            val customBg = settings.getCustomBgHex()
-            val customAccent = settings.getCustomAccentHex()
-            val appTheme = settings.getAppTheme()
-            val widgetAccent = settings.getWidgetAccent()
+        val bgHex = settings.getCustomBgHex().ifEmpty { settings.getAppTheme() }
+        val accentHex = settings.getCustomAccentHex().ifEmpty { settings.getWidgetAccent() }
+        getSharedPreferences("theme_cache", MODE_PRIVATE).edit().apply {
+            ColorHelper.parseColor(bgHex)?.let { putInt("bg_color", it) }
+            ColorHelper.parseColor(accentHex)?.let { putInt("accent_color", it) }
+            putString("bg_hex", bgHex)
+            putString("accent_hex", accentHex)
+            apply()
+        }
+        // Das dunkle Design hat immer schwarzen Hintergrund
+        binding.root.setBackgroundColor(Color.BLACK)
+    }
 
-            val bgHex = customBg.ifEmpty { appTheme }
-            val accentHex = customAccent.ifEmpty { widgetAccent }
+    private fun askForLocation() {
+        Toast.makeText(this, "Bitte genauen Standort freigeben, ohne GPS geht keine Aufzeichnung", Toast.LENGTH_LONG).show()
+        permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
 
-            val bgColor = ColorHelper.parseColor(bgHex)
-            val accentColor = ColorHelper.parseColor(accentHex)
+    /** Startet die Auto-Erkennung. Liefert false, wenn erst eine Freigabe nötig ist. */
+    private fun enableAuto(): Boolean {
+        if (!TripControl.startAuto(this)) {
+            askForLocation()
+            return false
+        }
+        AutoStartNotice.hide(this)
+        explainBackgroundLocation()
+        return true
+    }
 
-            getSharedPreferences("theme_cache", MODE_PRIVATE).edit().apply {
-                bgColor?.let { putInt("bg_color", it) }
-                accentColor?.let { putInt("accent_color", it) }
-                putString("bg_hex", bgHex)
-                putString("accent_hex", accentHex)
-                apply()
+    /** Einmalige Erklärung. Ohne diese Freigabe startet die Erkennung nach einem Neustart nicht von allein. */
+    private fun explainBackgroundLocation() {
+        val hints = getSharedPreferences("hints", MODE_PRIVATE)
+        if (TripControl.hasBackgroundLocation(this) || hints.getBoolean("background_location", false)) return
+        hints.edit().putBoolean("background_location", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Standort \"Immer zulassen\"")
+            .setMessage("Damit die Auto-Erkennung auch nach einem Neustart des Handys von allein startet, braucht sie den Standort \"Immer zulassen\". Ohne diese Freigabe musst du die App nach einem Neustart einmal öffnen. Die Daten bleiben auf dem Handy.")
+            .setPositiveButton("Freigeben") { _, _ ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                }
             }
+            .setNegativeButton("Nicht jetzt", null)
+            .show()
+    }
 
-            // Force black for dark reference, ignore custom bg if empty check? Keep custom but dashboard forced black
-            binding.root.setBackgroundColor(Color.parseColor("#FF000000"))
-        } catch (_: Exception) {}
+    /** Setzt eine von Android abgebrochene Fahrt fort oder schließt sie ab, wenn sie länger her ist. */
+    private suspend fun recoverInterruptedTrip() {
+        if (TripService.isRunning) return
+        try {
+            val activeTrip = ActiveTripStore.get(this)
+            val restored = withContext(Dispatchers.IO) { activeTrip.load() } ?: return
+            if (ActiveTripStore.canResume(restored.savedAt, System.currentTimeMillis()) && TripControl.resumeTrip(this)) return
+            withContext(Dispatchers.IO) { activeTrip.finishInto(TripStorage.get(this@MainActivity)) }
+            Toast.makeText(this, "Unterbrochene Fahrt wurde gesichert", Toast.LENGTH_LONG).show()
+            if (currentTab == 1) reloadTrips?.invoke()
+        } catch (e: IOException) {
+            Log.e(TAG, "Unterbrochene Fahrt konnte nicht gesichert werden", e)
+        }
     }
 
     private fun showLogin() {
@@ -153,11 +212,11 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             etApiKey.setText(settings.getApiKey())
             etVin.setText(settings.getVin())
-            when (settings.getEngineType()) {
-                "combustion" -> view.findViewById<android.widget.RadioButton>(R.id.rbCombustion).isChecked = true
-                "hybrid" -> view.findViewById<android.widget.RadioButton>(R.id.rbHybrid).isChecked = true
-                else -> view.findViewById<android.widget.RadioButton>(R.id.rbElectric).isChecked = true
-            }
+            rgEngine.check(when (settings.getEngineType()) {
+                EngineType.COMBUSTION -> R.id.rbCombustion
+                EngineType.HYBRID -> R.id.rbHybrid
+                EngineType.ELECTRIC -> R.id.rbElectric
+            })
         }
 
         btnLogin.setOnClickListener {
@@ -168,19 +227,45 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val engineType = when (rgEngine.checkedRadioButtonId) {
-                R.id.rbCombustion -> "combustion"
-                R.id.rbHybrid -> "hybrid"
-                else -> "electric"
+                R.id.rbElectric -> EngineType.ELECTRIC
+                R.id.rbHybrid -> EngineType.HYBRID
+                else -> EngineType.COMBUSTION
             }
             lifecycleScope.launch {
-                settings.saveApiKey(key)
-                settings.saveVin(vin)
-                settings.saveEngineType(engineType)
+                if (!saveCredentials(key, vin)) return@launch
+                saveEngine(engineType)
                 Toast.makeText(this@MainActivity, "Gespeichert", Toast.LENGTH_SHORT).show()
-                showDashboard()
+                // Nach dem Abmelden steht der Reiter noch auf Profil
+                if (currentTab == 0) showDashboard() else binding.tabLayout.getTabAt(0)?.select()
             }
         }
         binding.content.addView(view)
+    }
+
+    /**
+     * Speichert Zugangsdaten. Gehören sie zu einem anderen Auto, sind die alten Werte ungültig.
+     * @return false, wenn das Gerät sie nicht verschlüsseln kann
+     */
+    private suspend fun saveCredentials(apiKey: String, vin: String): Boolean {
+        if (vin != settings.getVin() || apiKey != settings.getApiKey()) {
+            VehicleCache.get(this).clear()
+            SkodaWidgetProvider.updateAll(this)
+        }
+        return try {
+            settings.saveApiKey(apiKey)
+            settings.saveVin(vin)
+            true
+        } catch (e: GeneralSecurityException) {
+            Log.e(TAG, "Zugangsdaten nicht gespeichert", e)
+            Toast.makeText(this, "Speichern fehlgeschlagen: Gerät kann nicht verschlüsseln", Toast.LENGTH_LONG).show()
+            false
+        }
+    }
+
+    private suspend fun saveEngine(engine: EngineType) {
+        settings.saveEngineType(engine)
+        VehicleCache.get(this).engine = engine
+        SkodaWidgetProvider.updateAll(this)
     }
 
     private fun showDashboard() {
@@ -213,28 +298,20 @@ class MainActivity : AppCompatActivity() {
             tvEngineBadge.text = carModel.uppercase()
             tvEngineBadge2.text = carModel.uppercase()
 
-            val engineType = settings.getEngineType()
-            tvBatteryLabel.text = when (engineType) {
-                "combustion" -> "Tank"
-                "hybrid" -> "Akku"
-                else -> "Ladezustand"
-            }
-
             val profileUri = settings.getProfileImageUri()
             if (profileUri.isNotEmpty()) {
-                try {
-                    ivProfile.setImageURI(Uri.parse(profileUri))
-                } catch (_: Exception) {}
+                // Nicht lesbare Bilder meldet setImageURI selbst im Log und zeigt nichts an
+                ivProfile.setImageURI(Uri.parse(profileUri))
             }
 
             swAutoTrip.isChecked = settings.getAutoTripEnabled()
             tvAutoStatus.text = if (settings.getAutoTripEnabled()) "Auto an" else "Auto aus"
-            tvRateLimit.text = RateLimiter(this@MainActivity).getStatusText()
+            tvRateLimit.text = RateLimiter.get(this@MainActivity).statusText()
             initializing = false
         }
 
         ivProfile.setOnClickListener {
-            imagePickerLauncher.launch("image/*")
+            imagePickerLauncher.launch(arrayOf("image/*"))
         }
 
         val carModelClickListener = View.OnClickListener {
@@ -264,34 +341,28 @@ class MainActivity : AppCompatActivity() {
         tvCarModelLabel.setOnClickListener(carModelClickListener)
 
         fun updateTrackingButtons() {
-            try {
-                val running = TripService.isRunning
-                val autoRunning = AutoTripService.isRunning
-                btnStartTrip.isEnabled = !running
-                btnStopTrip.isEnabled = running
-                btnStartTrip.text = if (running) "Aufzeichnung laeuft" else "Fahrt starten"
-                tvAutoStatus.text = when {
-                    running && autoRunning -> "Auto - Fahrt laeuft"
-                    running -> "Manuell - laeuft"
-                    autoRunning -> "Auto wartet"
-                    else -> "Bereit"
-                }
-            } catch (_: Exception) {}
+            val running = TripService.isRunning
+            val autoRunning = AutoTripService.isRunning
+            btnStartTrip.isEnabled = !running
+            btnStopTrip.isEnabled = running
+            btnStartTrip.text = if (running) "Aufzeichnung laeuft" else "Fahrt starten"
+            tvAutoStatus.text = when {
+                running && TripService.isAutoStarted -> "Auto - Fahrt laeuft"
+                running -> "Manuell - laeuft"
+                autoRunning -> "Auto wartet"
+                else -> "Bereit"
+            }
         }
 
         swAutoTrip.setOnCheckedChangeListener { _, isChecked ->
             if (initializing) return@setOnCheckedChangeListener
             lifecycleScope.launch {
                 settings.saveAutoTripEnabled(isChecked)
-                getSharedPreferences("settings_cache", MODE_PRIVATE).edit().putInt("auto_threshold", settings.getAutoTripThreshold()).apply()
-                if (isChecked) {
-                    val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_START }
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-                    Toast.makeText(this@MainActivity, "Auto Erkennung an", Toast.LENGTH_SHORT).show()
-                } else {
-                    val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_STOP }
-                    startService(intent)
+                if (!isChecked) {
+                    TripControl.stopAuto(this@MainActivity)
                     Toast.makeText(this@MainActivity, "Auto aus", Toast.LENGTH_SHORT).show()
+                } else if (enableAuto()) {
+                    Toast.makeText(this@MainActivity, "Auto Erkennung an", Toast.LENGTH_SHORT).show()
                 }
                 updateTrackingButtons()
             }
@@ -299,64 +370,65 @@ class MainActivity : AppCompatActivity() {
 
         updateTrackingButtons()
 
-        btnRefresh.setOnClickListener {
+        suspend fun showVehicle(snapshot: VehicleSnapshot?) {
+            val data = snapshot?.data
+            val level = VehicleText.level(data, settings.getEngineType())
+            tvBatteryLabel.text = level.label
+            tvBattery.text = VehicleText.percent(level)
+            tvRange.text = VehicleText.kilometers(data?.rangeKm)
+            tvRangeTile.text = VehicleText.kilometers(data?.rangeKm)
+            tvOdo.text = VehicleText.kilometers(data?.odometerKm)
+            tvLock.text = if (data == null) VehicleText.UNKNOWN else VehicleText.lock(data.doorsLocked)
+            tvCharging.text = VehicleText.charging(data?.chargingState) ?: VehicleText.UNKNOWN
+            if (snapshot != null) {
+                val age = if (snapshot.fetchedAt == 0L) "älterer Stand" else
+                    "Stand " + java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.GERMANY).format(java.util.Date(snapshot.fetchedAt))
+                tvStatus.text = "${snapshot.data.name} - ${settings.getCarModel()} - $age"
+            }
+        }
+
+        fun loadVehicle(force: Boolean) {
             lifecycleScope.launch {
-                val limiter = RateLimiter(this@MainActivity)
-                if (!limiter.canMakeRequest()) {
-                    tvStatus.text = limiter.getStatusText()
-                    Toast.makeText(this@MainActivity, limiter.getStatusText(), Toast.LENGTH_LONG).show()
+                showVehicle(vehicles.cached())
+                if (settings.getApiKey().isEmpty() || settings.getVin().isEmpty()) {
+                    tvStatus.text = "Keine Daten"
                     return@launch
                 }
+                if (!vehicles.needsRefresh(force) && !vehicles.isBusy) return@launch
                 tvStatus.text = "Aktualisiere"
                 btnRefresh.isEnabled = false
                 try {
-                    val data = api.fetchVehicle()
-                    if (data != null) {
-                        tvStatus.text = "${data.name} - ${settings.getCarModel()}"
-                        tvRateLimit.text = limiter.getStatusText()
-                        tvBattery.text = data.batteryPercent?.let { "${it.toInt()}%" } ?: "--"
-                        tvRange.text = data.rangeKm?.let { "${it.toInt()} km" } ?: "--"
-                        tvRangeTile.text = data.rangeKm?.let { "${it.toInt()} km" } ?: "--"
-                        tvOdo.text = data.odometerKm?.let { "${it.toInt()} km" } ?: "--"
-                        tvLock.text = when (data.doorsLocked) { true -> "Verriegelt" else -> "Offen" }
-                        tvCharging.text = data.chargingState ?: "Bereit"
-                        getSharedPreferences("widget_data", MODE_PRIVATE).edit().apply {
-                            putInt("battery", data.batteryPercent?.toInt() ?: -1)
-                            putInt("range", data.rangeKm?.toInt() ?: -1)
-                            putInt("odometer", data.odometerKm?.toInt() ?: -1)
-                            putBoolean("locked", data.doorsLocked ?: false)
-                            putString("charging", data.chargingState ?: "")
-                            putString("name", data.name)
-                            putString("engine_type", settings.getEngineType())
-                            putString("car_model", settings.getCarModel())
-                            apply()
-                        }
-                    } else {
-                        tvStatus.text = "Keine Daten"
-                    }
-                } catch (e: Exception) {
-                    tvStatus.text = e.message ?: "Fehler"
+                    vehicles.refresh(force)
+                    showVehicle(vehicles.cached())
+                    SkodaWidgetProvider.updateAll(this@MainActivity)
+                } catch (e: ApiException) {
+                    Log.w(TAG, "Abruf fehlgeschlagen: ${e.message}")
+                    tvStatus.text = e.message
                 } finally {
                     btnRefresh.isEnabled = true
+                    tvRateLimit.text = RateLimiter.get(this@MainActivity).statusText()
                 }
             }
         }
 
+        btnRefresh.setOnClickListener { loadVehicle(force = true) }
+
         btnStartTrip.setOnClickListener {
-            val intent = Intent(this@MainActivity, TripService::class.java).also { it.action = TripService.ACTION_START }
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-            Toast.makeText(this@MainActivity, "Gestartet - nur GPS", Toast.LENGTH_SHORT).show()
+            if (TripControl.startTrip(this@MainActivity)) {
+                Toast.makeText(this@MainActivity, "Gestartet - nur GPS", Toast.LENGTH_SHORT).show()
+            } else {
+                askForLocation()
+            }
             updateTrackingButtons()
         }
 
         btnStopTrip.setOnClickListener {
-            val intent = Intent(this@MainActivity, TripService::class.java).also { it.action = TripService.ACTION_STOP }
-            startService(intent)
+            TripControl.stopTrip(this@MainActivity)
             Toast.makeText(this@MainActivity, "Beendet", Toast.LENGTH_SHORT).show()
             updateTrackingButtons()
         }
 
-        btnRefresh.performClick()
+        loadVehicle(force = false)
 
         trackingJob?.cancel()
         trackingJob = lifecycleScope.launch {
@@ -403,55 +475,37 @@ class MainActivity : AppCompatActivity() {
         val tvCost = view.findViewById<TextView>(R.id.tvCost)
         val btnClear = view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnClearTrips)
 
-        fun loadTrips() {
+        fun showTripData(loaded: TripLoadResult) {
             container.removeAllViews()
-            val storage = TripStorage(this@MainActivity)
-            val trips = storage.getTrips()
-            val tripsReversed = trips.reversed()
+            val trips = loaded.trips
+            val stats = TripStats(trips)
+            val totalDurMin = stats.totalMinutes
 
-            val totalKm = storage.getTotalDistance() / 1000.0
-            val totalDurMin = storage.getTotalDuration() / 60
-            val avgDist = if (trips.isNotEmpty()) totalKm / trips.size else 0.0
-            val maxSpeed = trips.maxOfOrNull { it.maxSpeedKmh } ?: 0.0
-            val maxBrake = trips.maxOfOrNull { it.maxBrake } ?: 0.0
-            val maxAccel = trips.maxOfOrNull { it.maxAccel } ?: 0.0
-            val maxG = trips.maxOfOrNull { it.maxG } ?: 0.0
-
-            val allEvents = trips.flatMap { it.events }
-            val leftCurves = allEvents.count { it.type.contains("CORNER") && it.value < 0 }
-            val rightCurves = allEvents.count { it.type.contains("CORNER") && it.value >= 0 }
-            val brakes = allEvents.count { it.type.contains("BRAKE") }
-            val laneChanges = allEvents.count { it.type.contains("CORNER") }
-
-            val totalCurve = leftCurves + rightCurves
-            val leftPct = if (totalCurve > 0) leftCurves * 100.0 / totalCurve else 50.0
-            val rightPct = 100.0 - leftPct
-
-            tvTotalDistance.text = String.format("%.1f km", totalKm)
+            tvTotalDistance.text = String.format("%.1f km", stats.totalKm)
             tvTotalDuration.text = if (totalDurMin < 60) "${totalDurMin}m" else "${totalDurMin/60}h ${totalDurMin%60}m"
-            tvStandzeit.text = "${(totalDurMin * 0.2).toInt()}m"
+            tvStandzeit.text = stats.standingMinutes?.let { "${it}m" } ?: "--"
             tvTotalTrips.text = "${trips.size}"
-            tvMaxSpeed.text = "${maxSpeed.toInt()} km/h"
+            tvMaxSpeed.text = "${stats.maxSpeedKmh.toInt()} km/h"
 
-            tvLeftCurves.text = "$leftCurves"
-            tvRightCurves.text = "$rightCurves"
-            tvBrakes.text = "$brakes"
-            tvLaneChanges.text = "$laneChanges"
+            tvLeftCurves.text = "${stats.leftCurves}"
+            tvRightCurves.text = "${stats.rightCurves}"
+            tvBrakes.text = "${stats.brakes}"
+            tvLaneChanges.text = "${stats.leftCurves + stats.rightCurves}"
 
+            val leftPct = stats.leftPercent
+            val rightPct = 100.0 - leftPct
             tvCurveLeft.text = String.format("%.1f%%", leftPct)
             tvCurveRight.text = String.format("%.1f%%", rightPct)
-            try {
-                tvCurveLeft.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, leftPct.toFloat().coerceAtLeast(10f))
-                tvCurveRight.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, rightPct.toFloat().coerceAtLeast(10f))
-            } catch (_: Exception) {}
+            tvCurveLeft.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, leftPct.toFloat().coerceAtLeast(10f))
+            tvCurveRight.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, rightPct.toFloat().coerceAtLeast(10f))
 
-            tvMaxBrake.text = String.format("%.1f m/s²", maxBrake)
-            tvMaxAccel.text = String.format("%.1f m/s²", maxAccel)
-            tvMaxG.text = String.format("%.2f G", maxG)
+            tvMaxBrake.text = String.format("%.1f m/s²", stats.maxBrake)
+            tvMaxAccel.text = String.format("%.1f m/s²", stats.maxAccel)
+            tvMaxG.text = String.format("%.2f G", stats.maxG)
 
             tvTotalTrips2.text = "${trips.size}"
-            tvTotalStops.text = "$brakes"
-            tvAvgDistance.text = String.format("%.1f km", avgDist)
+            tvTotalStops.text = stats.stops?.toString() ?: "--"
+            tvAvgDistance.text = String.format("%.1f km", stats.averageKm)
             tvTotalDuration2.text = if (totalDurMin < 60) "${totalDurMin}m" else "${totalDurMin/60}h"
 
             val daily = StatsHelper.getLast7Days(trips)
@@ -459,9 +513,9 @@ class MainActivity : AppCompatActivity() {
             val weekly = StatsHelper.getWeeklySummary(trips)
             tvWeeklySummary.text = "${String.format("%.1f km", weekly.totalKm)} diese Woche"
 
-            tvTotalScore.text = "${storage.getTotalScore()} Punkte"
-            tvLevel.text = storage.getLevel()
-            tvStatsDetail.text = "${String.format("%.1f km", totalKm)}"
+            tvTotalScore.text = "${stats.totalScore} Punkte"
+            tvLevel.text = stats.level
+            tvStatsDetail.text = String.format("%.1f km", stats.totalKm)
 
             val (unlocked, totalAch) = AchievementsHelper.getUnlockedCount(trips)
             tvAchievementsCount.text = "$unlocked/$totalAch Erfolge"
@@ -476,49 +530,69 @@ class MainActivity : AppCompatActivity() {
                 tvCost.text = "${String.format("%.2f €", costTotal.costEuro)} • ${String.format("%.0f kg CO2", costTotal.co2Kg)}"
             }
 
-            if (trips.isEmpty()) {
-                tvEmpty.visibility = View.VISIBLE
-                tvEmpty.text = "Noch keine Fahrten.\n\nTracking minimal und genau: Nur GPS, Filter <30m, 1-200m Distanz"
-            } else {
-                tvEmpty.visibility = View.GONE
-                tripsReversed.take(50).forEach { trip ->
-                    val tile = layoutInflater.inflate(R.layout.item_trip_tile, container, false)
-                    val tvDate = tile.findViewById<TextView>(R.id.tvTileDate)
-                    val tvType = tile.findViewById<TextView>(R.id.tvTileType)
-                    val tvDist = tile.findViewById<TextView>(R.id.tvTileDistance)
-                    val tvDur = tile.findViewById<TextView>(R.id.tvTileDuration)
-                    val tvScore = tile.findViewById<TextView>(R.id.tvTileScore)
-                    val tvEco = tile.findViewById<TextView>(R.id.tvTileEco)
-                    val tvSpeed = tile.findViewById<TextView>(R.id.tvTileSpeed)
-                    val tvEvents = tile.findViewById<TextView>(R.id.tvTileEvents)
+            tvEmpty.text = when {
+                loaded.unreadable > 0 -> "Ein Teil der Fahrten ist beschädigt und wird nicht angezeigt. Die Daten liegen weiter auf dem Gerät."
+                trips.isEmpty() -> "Noch keine Fahrten.\n\nTracking minimal und genau: Nur GPS, Filter <30m, 1-200m Distanz"
+                else -> ""
+            }
+            tvEmpty.visibility = if (tvEmpty.text.isEmpty()) View.GONE else View.VISIBLE
+            trips.reversed().take(50).forEach { trip ->
+                val tile = layoutInflater.inflate(R.layout.item_trip_tile, container, false)
+                val tvDate = tile.findViewById<TextView>(R.id.tvTileDate)
+                val tvType = tile.findViewById<TextView>(R.id.tvTileType)
+                val tvDist = tile.findViewById<TextView>(R.id.tvTileDistance)
+                val tvDur = tile.findViewById<TextView>(R.id.tvTileDuration)
+                val tvScore = tile.findViewById<TextView>(R.id.tvTileScore)
+                val tvEco = tile.findViewById<TextView>(R.id.tvTileEco)
+                val tvSpeed = tile.findViewById<TextView>(R.id.tvTileSpeed)
+                val tvEvents = tile.findViewById<TextView>(R.id.tvTileEvents)
 
-                    val displayName = trip.customName.ifEmpty { StatsHelper.suggestTripName(trip) }
-                    tvDate.text = displayName
-                    tvType.text = "${if (trip.isAuto) "Auto" else "Manuell"} - ${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.GERMANY).format(java.util.Date(trip.startTime))}"
-                    tvDist.text = "${String.format("%.1f km", trip.distanceMeters/1000)}"
-                    tvDur.text = "${trip.durationSec/60} Min"
-                    tvScore.text = "${trip.score} Pkt"
-                    tvEco.text = trip.getDrivingStyle()
-                    tvSpeed.text = "${trip.maxSpeedKmh.toInt()} km/h max"
-                    tvEvents.text = "${trip.events.size} Events - ${if (trip.notes.isNotEmpty()) "Notiz: ${trip.notes.take(20)}" else "Tippe für Karte + Replay"}"
+                val displayName = trip.customName.ifEmpty { StatsHelper.suggestTripName(trip) }
+                tvDate.text = displayName
+                tvType.text = "${if (trip.isAuto) "Auto" else "Manuell"} - ${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.GERMANY).format(java.util.Date(trip.startTime))}"
+                tvDist.text = "${String.format("%.1f km", trip.distanceMeters/1000)}"
+                tvDur.text = "${trip.durationSec/60} Min"
+                tvScore.text = "${trip.score} Pkt"
+                tvEco.text = trip.getDrivingStyle()
+                tvSpeed.text = "${trip.maxSpeedKmh.toInt()} km/h max"
+                tvEvents.text = "${trip.events.size} Events - ${if (trip.notes.isNotEmpty()) "Notiz: ${trip.notes.take(20)}" else "Tippe für Karte + Replay"}"
 
-                    val accent = getSharedPreferences("theme_cache", MODE_PRIVATE).getInt("accent_color", Color.parseColor("#8B7355"))
-                    tvScore.setTextColor(accent)
+                val accent = getSharedPreferences("theme_cache", MODE_PRIVATE).getInt("accent_color", Color.parseColor("#8B7355"))
+                tvScore.setTextColor(accent)
 
-                    tile.setOnClickListener {
-                        val intent = Intent(this@MainActivity, TripDetailActivity::class.java).also { it.putExtra("trip_id", trip.id) }
-                        startActivity(intent)
-                    }
-                    container.addView(tile)
+                tile.setOnClickListener {
+                    val intent = Intent(this@MainActivity, TripDetailActivity::class.java).also { it.putExtra("trip_id", trip.id) }
+                    startActivity(intent)
+                }
+                container.addView(tile)
+            }
+        }
+
+        fun loadTrips() {
+            lifecycleScope.launch {
+                try {
+                    showTripData(withContext(Dispatchers.IO) { TripStorage.get(this@MainActivity).loadAll() })
+                } catch (e: IOException) {
+                    Log.e(TAG, "Fahrten nicht lesbar", e)
+                    tvEmpty.visibility = View.VISIBLE
+                    tvEmpty.text = "Fahrten können gerade nicht gelesen werden. Ist der Speicher voll?"
                 }
             }
         }
 
         loadTrips()
+        reloadTrips = { loadTrips() }
         btnClear.setOnClickListener {
-            TripStorage(this@MainActivity).clearAll()
-            loadTrips()
-            Toast.makeText(this@MainActivity, "Gelöscht", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Verlauf löschen")
+                .setMessage("Alle Fahrten werden endgültig gelöscht.")
+                .setPositiveButton("Löschen") { _, _ ->
+                    TripStorage.get(this@MainActivity).clearAll()
+                    loadTrips()
+                    Toast.makeText(this@MainActivity, "Gelöscht", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Abbrechen", null)
+                .show()
         }
     }
 
@@ -549,13 +623,13 @@ class MainActivity : AppCompatActivity() {
             etCarModel.setText(settings.getCarModel())
             etCustomBg.setText(settings.getCustomBgHex().ifEmpty { settings.getAppTheme() })
             etCustomAccent.setText(settings.getCustomAccentHex().ifEmpty { settings.getWidgetAccent() })
-            tvRateStatus.text = RateLimiter(this@MainActivity).getStatusText()
+            tvRateStatus.text = RateLimiter.get(this@MainActivity).statusText()
 
-            when (settings.getEngineType()) {
-                "combustion" -> view.findViewById<android.widget.RadioButton>(R.id.rbCombustionSettings).isChecked = true
-                "hybrid" -> view.findViewById<android.widget.RadioButton>(R.id.rbHybridSettings).isChecked = true
-                else -> view.findViewById<android.widget.RadioButton>(R.id.rbElectricSettings).isChecked = true
-            }
+            rgEngine.check(when (settings.getEngineType()) {
+                EngineType.COMBUSTION -> R.id.rbCombustionSettings
+                EngineType.HYBRID -> R.id.rbHybridSettings
+                EngineType.ELECTRIC -> R.id.rbElectricSettings
+            })
 
             swAutoTrip.isChecked = settings.getAutoTripEnabled()
             when (settings.getAutoTripThreshold()) {
@@ -593,7 +667,7 @@ class MainActivity : AppCompatActivity() {
         etCustomAccent.setOnFocusChangeListener { _, _ -> updatePreview() }
 
         btnPickProfile.setOnClickListener {
-            imagePickerLauncher.launch("image/*")
+            imagePickerLauncher.launch(arrayOf("image/*"))
         }
 
         btnSaveProfile.setOnClickListener {
@@ -605,8 +679,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             lifecycleScope.launch {
-                settings.saveVin(fin)
-                settings.saveApiKey(key)
+                if (!saveCredentials(key, fin)) return@launch
                 settings.saveCarModel(carModel)
                 Toast.makeText(this@MainActivity, "Profil gespeichert - $carModel", Toast.LENGTH_SHORT).show()
             }
@@ -640,13 +713,13 @@ class MainActivity : AppCompatActivity() {
         rgEngine.setOnCheckedChangeListener { _, checkedId ->
             if (initializing) return@setOnCheckedChangeListener
             val type = when (checkedId) {
-                R.id.rbCombustionSettings -> "combustion"
-                R.id.rbHybridSettings -> "hybrid"
-                else -> "electric"
+                R.id.rbElectricSettings -> EngineType.ELECTRIC
+                R.id.rbHybridSettings -> EngineType.HYBRID
+                else -> EngineType.COMBUSTION
             }
             lifecycleScope.launch {
-                settings.saveEngineType(type)
-                Toast.makeText(this@MainActivity, "Antrieb: $type", Toast.LENGTH_SHORT).show()
+                saveEngine(type)
+                Toast.makeText(this@MainActivity, "Antrieb: ${type.label}", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -654,15 +727,11 @@ class MainActivity : AppCompatActivity() {
             if (initializing) return@setOnCheckedChangeListener
             lifecycleScope.launch {
                 settings.saveAutoTripEnabled(isChecked)
-                getSharedPreferences("settings_cache", MODE_PRIVATE).edit().putInt("auto_threshold", settings.getAutoTripThreshold()).apply()
-                if (isChecked) {
-                    val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_START }
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) startForegroundService(intent) else startService(intent)
-                    Toast.makeText(this@MainActivity, "Auto an", Toast.LENGTH_SHORT).show()
-                } else {
-                    val intent = Intent(this@MainActivity, AutoTripService::class.java).also { it.action = AutoTripService.ACTION_STOP }
-                    startService(intent)
+                if (!isChecked) {
+                    TripControl.stopAuto(this@MainActivity)
                     Toast.makeText(this@MainActivity, "Auto aus", Toast.LENGTH_SHORT).show()
+                } else if (enableAuto()) {
+                    Toast.makeText(this@MainActivity, "Auto an", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -676,22 +745,35 @@ class MainActivity : AppCompatActivity() {
             }
             lifecycleScope.launch {
                 settings.saveAutoTripThreshold(thresh)
-                getSharedPreferences("settings_cache", MODE_PRIVATE).edit().putInt("auto_threshold", thresh).apply()
+                // Die laufende Erkennung übernimmt die neue Schwelle sofort
+                if (AutoTripService.isRunning) TripControl.startAuto(this@MainActivity)
                 Toast.makeText(this@MainActivity, "Schwelle $thresh km/h", Toast.LENGTH_SHORT).show()
             }
         }
 
         btnLogout.setOnClickListener {
-            lifecycleScope.launch {
-                settings.clear()
-                getSharedPreferences("widget_data", MODE_PRIVATE).edit().clear().apply()
-                getSharedPreferences("rate_limit", MODE_PRIVATE).edit().clear().apply()
-                getSharedPreferences("theme_cache", MODE_PRIVATE).edit().clear().apply()
-                getSharedPreferences("settings_cache", MODE_PRIVATE).edit().clear().apply()
-                TripStorage(this@MainActivity).clearAll()
-                Toast.makeText(this@MainActivity, "Abgemeldet", Toast.LENGTH_SHORT).show()
-                showLogin()
-            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Abmelden")
+                .setMessage("API-Key, FIN und Einstellungen werden gelöscht. Sollen auch alle Fahrten gelöscht werden?")
+                .setPositiveButton("Fahrten behalten") { _, _ -> logout(deleteTrips = false) }
+                .setNeutralButton("Alles löschen") { _, _ -> logout(deleteTrips = true) }
+                .setNegativeButton("Abbrechen", null)
+                .show()
+        }
+    }
+
+    private fun logout(deleteTrips: Boolean) {
+        lifecycleScope.launch {
+            if (AutoTripService.isRunning) TripControl.stopAuto(this@MainActivity)
+            settings.clear()
+            VehicleCache.get(this@MainActivity).clear()
+            SkodaWidgetProvider.updateAll(this@MainActivity)
+            // Der Zähler für das API-Limit bleibt: Beim Server sind die Anfragen auch nicht vergessen
+            getSharedPreferences("theme_cache", MODE_PRIVATE).edit().clear().apply()
+            getSharedPreferences("settings_cache", MODE_PRIVATE).edit().clear().apply()
+            if (deleteTrips) TripStorage.get(this@MainActivity).clearAll()
+            Toast.makeText(this@MainActivity, "Abgemeldet", Toast.LENGTH_SHORT).show()
+            showLogin()
         }
     }
 }
