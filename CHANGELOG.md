@@ -1,5 +1,33 @@
 # Changelog
 
+## 7.0.0 (Code 16)
+
+### Genauere Ortung
+- Positionen werden geglättet, Ausreißer verworfen, und im Stand wandert die Route nicht mehr.
+- Die Strecke kommt aus dem Tempo statt aus dem Abstand wackelnder Punkte, Tunnel zählen mit.
+- Ab Android 12 helfen die Bewegungssensoren mit, abschaltbar über „Nur Satelliten-GPS“.
+- Bremsen, Beschleunigen und Kurven stimmen, egal wie das Handy in der Halterung steckt.
+- Auto-Fahrten enden beim Einparken und nicht erst zwei Minuten später.
+
+### Neue Oberfläche
+- Fünf Bereiche mit Navigation unten: Start, Cockpit, Fahrten, Statistik, Profil.
+- Cockpit mit Live-Karte, Tacho, Signalstärke und Werten, der Bildschirm bleibt dabei an.
+- Route nach Tempo gefärbt, dazu eine Kurve für Tempo und Höhe zum Entlangfahren.
+- Dunkle Karte, helle Karte oder Satellit, fünf Akzentfarben, eigenes App-Symbol.
+
+### Neue Funktionen
+- Fahrt startet und endet mit der Bluetooth-Verbindung zum Auto.
+- „Hier steht dein Auto“ mit Navigation zum Parkplatz.
+- Kategorien Privat, Arbeitsweg und Geschäftlich, dazu Suche und Filter.
+- Statistik für Woche, Monat, Jahr und gesamt, mit Vergleich zum Zeitraum davor.
+- Eigene Verbrauchswerte und Preise, Export als CSV für Excel.
+- Fahrten als Datei sichern und wieder einlesen, auch für den Wechsel auf ein neues Handy.
+- Fahrten aufzeichnen geht auch ohne API-Key.
+
+### Entfernt
+- „Spurwechsel“, denn der Wert zählte nur Kurven.
+- Hintergrundfarbe der App und Eckenradius des Widgets, beide Einstellungen hatten keine Wirkung.
+
 ## 6.3.0 (Code 15)
 
 ### Datenverlust behoben
