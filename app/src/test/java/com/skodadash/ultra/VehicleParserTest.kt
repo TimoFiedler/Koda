@@ -50,6 +50,7 @@ class VehicleParserTest {
         val data = VehicleParser.parse("""{"vehicle":{"fuelStatus":{"primaryEngineRange":{"currentFuelLevelInPercent":55}}}}""")
         assertNull(data.rangeKm)
         assertEquals("--", VehicleText.kilometers(data.rangeKm))
+        assertEquals("48.213 km", VehicleText.kilometers(48_213.4))
     }
 
     @Test

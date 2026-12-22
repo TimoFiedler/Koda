@@ -48,6 +48,10 @@ class VehicleRepository(
         const val MAX_AGE_MS = 15 * 60_000L
         const val RETRY_PAUSE_MS = 5 * 60_000L
 
+        /** Tests setzen hier einen Ersatz ein, damit nie eine echte Anfrage rausgeht. */
+        @androidx.annotation.VisibleForTesting
+        var transport: HttpTransport = UrlConnectionTransport
+
         @Volatile
         private var instance: VehicleRepository? = null
 
@@ -55,7 +59,7 @@ class VehicleRepository(
             val app = context.applicationContext
             instance ?: VehicleRepository(VehicleCache.get(app)) {
                 val settings = SettingsRepository(app)
-                SkodaApi(RateLimiter.get(app)).fetchVehicle(settings.getApiKey(), settings.getVin())
+                SkodaApi(RateLimiter.get(app), transport).fetchVehicle(settings.getApiKey(), settings.getVin())
             }.also { instance = it }
         }
     }

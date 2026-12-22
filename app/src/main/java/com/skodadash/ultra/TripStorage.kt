@@ -5,14 +5,23 @@ import android.util.Log
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 /** [unreadable] zählt Dateien, die nicht gelesen werden konnten. Sie bleiben auf dem Gerät liegen. */
 data class TripLoadResult(val trips: List<TripData>, val unreadable: Int)
+
+/** Ergebnis beim Einlesen einer Sicherung. */
+data class ImportResult(val added: Int, val alreadyThere: Int, val invalid: Int)
 
 /**
  * Speichert jede Fahrt in eigenen Dateien: `<id>.json` mit Kopfdaten und `<id>.track.gz` mit der Route.
@@ -41,7 +50,7 @@ class TripStorage(
         ensureReady()
         var unreadable = if (File(dir, LEGACY_REMAINS).exists()) 1 else 0
         val trips = metaFiles().mapNotNull { file ->
-            readMeta(file).also { if (it == null) unreadable++ }
+            readMeta(file).also { if (it == null) unreadable++ }?.let(::withPreview)
         }
         return TripLoadResult(trips.sortedBy { it.startTime }, unreadable)
     }
@@ -57,12 +66,99 @@ class TripStorage(
         return readMeta(file)?.copy(points = readTrack(id))
     }
 
+    /** Ändert Kopfdaten wie Name, Notiz oder Kategorie. Die Route bleibt unberührt. */
     @Synchronized
-    fun updateDetails(id: Long, customName: String, notes: String): Boolean {
+    fun update(id: Long, change: (TripData) -> TripData): Boolean {
         ensureReady()
         val trip = metaFile(id).takeIf { it.exists() }?.let(::readMeta) ?: return false
-        writeAtomically(metaFile(id), TripJson.metaToJson(trip.copy(customName = customName, notes = notes)).toString().toByteArray())
+        writeMeta(change(trip).copy(id = id))
         return true
+    }
+
+    /** Fahrten aus Version 6.3 haben noch keine Vorschau. Sie wird einmal berechnet und gemerkt. */
+    private fun withPreview(trip: TripData): TripData {
+        if (trip.preview.isNotEmpty() || !trackFile(trip.id).exists()) return trip
+        val updated = trip.copy(preview = previewOf(readTrack(trip.id)))
+        if (updated.preview.isEmpty()) return trip
+        try {
+            writeMeta(updated)
+        } catch (e: IOException) {
+            logError("Vorschau konnte nicht gespeichert werden", e)
+        }
+        return updated
+    }
+
+    private fun previewOf(points: List<TripPoint>) =
+        TrackThinner.thin(points, PREVIEW_POINTS).map { GeoPosition(it.lat, it.lon) }
+
+    private fun writeMeta(trip: TripData) =
+        AtomicWriter.write(metaFile(trip.id), TripJson.metaToJson(trip).toString().toByteArray())
+
+    /** Schreibt alle Fahrten als ZIP. Zugangsdaten sind nicht enthalten. */
+    @Synchronized
+    fun exportTo(out: OutputStream): Int {
+        ensureReady()
+        val files = metaFiles().filter { BACKUP_NAME.matches(it.name) }
+        ZipOutputStream(out).use { zip ->
+            for (meta in files) {
+                val track = trackFile(meta.name.removeSuffix(META_SUFFIX).toLong())
+                for (file in listOf(meta, track).filter { it.exists() }) {
+                    zip.putNextEntry(ZipEntry(file.name))
+                    file.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+            }
+        }
+        return files.size
+    }
+
+    /** Liest eine Sicherung ein. Vorhandene Fahrten bleiben, wie sie sind. */
+    @Synchronized
+    fun importFrom(input: InputStream): ImportResult {
+        ensureReady()
+        var invalid = 0
+        val trips = LinkedHashMap<Long, TripData>()
+        val tracks = HashMap<Long, List<TripPoint>>()
+        ZipInputStream(input).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = BACKUP_NAME.matchEntire(entry.name)
+                if (name == null) {
+                    invalid++
+                    continue
+                }
+                try {
+                    val id = name.groupValues[1].toLong()
+                    val bytes = readLimited(zip)
+                    if (entry.name.endsWith(META_SUFFIX)) trips[id] = TripJson.fromJson(JSONObject(bytes.decodeToString())).copy(id = id)
+                    else tracks[id] = trackFrom(bytes.inputStream())
+                } catch (e: JSONException) {
+                    logError("Eintrag ${entry.name} in der Sicherung ist beschädigt", e)
+                    invalid++
+                } catch (e: NumberFormatException) {
+                    invalid++
+                }
+            }
+        }
+        var added = 0
+        for ((id, trip) in trips) {
+            if (metaFile(id).exists()) continue
+            write(trip.copy(points = tracks[id].orEmpty()))
+            added++
+        }
+        return ImportResult(added, trips.size - added, invalid)
+    }
+
+    /** Schutz vor manipulierten Dateien, die beim Entpacken riesig werden. */
+    private fun readLimited(input: InputStream): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) return out.toByteArray()
+            out.write(buffer, 0, count)
+            if (out.size() > MAX_ENTRY_BYTES) throw IOException("Eintrag in der Sicherung ist zu groß")
+        }
     }
 
     @Synchronized
@@ -80,10 +176,12 @@ class TripStorage(
     }
 
     private fun write(trip: TripData) {
-        val points = JSONObject().put("points", TripJson.pointsToJson(TrackThinner.thin(trip.points, MAX_STORED_POINTS)))
+        val points = TrackThinner.thin(trip.points, MAX_STORED_POINTS)
         // Erst die Route, dann die Kopfdaten: Eine sichtbare Fahrt hat damit immer ihre Route.
-        if (trip.points.isNotEmpty()) writeAtomically(trackFile(trip.id), gzip(points.toString()))
-        writeAtomically(metaFile(trip.id), TripJson.metaToJson(trip).toString().toByteArray())
+        if (points.isNotEmpty()) {
+            AtomicWriter.write(trackFile(trip.id), gzip(JSONObject().put("points", TripJson.pointsToJson(points)).toString()))
+        }
+        writeMeta(if (points.isEmpty()) trip else trip.copy(preview = previewOf(points)))
     }
 
     private fun readMeta(file: File): TripData? = try {
@@ -100,8 +198,7 @@ class TripStorage(
         val file = trackFile(id)
         if (!file.exists()) return emptyList()
         return try {
-            val text = GZIPInputStream(file.inputStream()).use { it.readBytes().decodeToString() }
-            JSONObject(text).optJSONArray("points")?.let(TripJson::pointsFromJson).orEmpty()
+            file.inputStream().use(::trackFrom)
         } catch (e: IOException) {
             logError("Route ${file.name} ist nicht lesbar", e)
             emptyList()
@@ -109,6 +206,11 @@ class TripStorage(
             logError("Route ${file.name} ist beschädigt", e)
             emptyList()
         }
+    }
+
+    private fun trackFrom(input: InputStream): List<TripPoint> {
+        val text = readLimited(GZIPInputStream(input)).decodeToString()
+        return JSONObject(text).optJSONArray("points")?.let(TripJson::pointsFromJson).orEmpty()
     }
 
     private fun ensureReady() {
@@ -141,7 +243,7 @@ class TripStorage(
             // Schon übernommene Fahrten nicht überschreiben, falls ein früherer Versuch abgebrochen ist
             if (!metaFile(id).exists()) write(withStandstill(trip.copy(id = id)))
         }
-        if (!complete) writeAtomically(File(dir, LEGACY_REMAINS), raw.toByteArray())
+        if (!complete) AtomicWriter.write(File(dir, LEGACY_REMAINS), raw.toByteArray())
         legacy.remove(LEGACY_KEY)
     }
 
@@ -186,9 +288,7 @@ class TripStorage(
         return objects to true
     }
 
-    private fun writeAtomically(target: File, bytes: ByteArray) = AtomicWriter.write(target, bytes)
-
-    private fun gzip(text: String): ByteArray = java.io.ByteArrayOutputStream().also { out ->
+    private fun gzip(text: String): ByteArray = ByteArrayOutputStream().also { out ->
         GZIPOutputStream(out).use { it.write(text.toByteArray()) }
     }.toByteArray()
 
@@ -201,6 +301,11 @@ class TripStorage(
         const val LEGACY_REMAINS = "alte_fahrten_beschaedigt.bak"
         const val MAX_STORED_POINTS = 1000
         private const val META_SUFFIX = ".json"
+        private const val PREVIEW_POINTS = 60
+        private const val MAX_ENTRY_BYTES = 20 * 1024 * 1024
+
+        /** Nur solche Namen werden aus einer Sicherung gelesen, keine Pfade. */
+        private val BACKUP_NAME = Regex("(-?\\d{1,18})\\.(json|track\\.gz)")
 
         @Volatile
         private var instance: TripStorage? = null

@@ -16,6 +16,19 @@ fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Dou
     return 2 * 6_371_008.8 * asin(sqrt(a.coerceIn(0.0, 1.0)))
 }
 
+data class GeoPosition(val lat: Double, val lon: Double)
+
+enum class TripCategory(val key: String, val label: String) {
+    NONE("", "Ohne"),
+    PRIVATE("private", "Privat"),
+    COMMUTE("commute", "Arbeitsweg"),
+    BUSINESS("business", "Geschäftlich");
+
+    companion object {
+        fun fromKey(key: String?): TripCategory = entries.find { it.key == key } ?: NONE
+    }
+}
+
 data class TripPoint(
     val lat: Double,
     val lon: Double,
@@ -59,7 +72,10 @@ data class TripData(
     /** Gemessene Standzeit in Sekunden, null = für diese (alte) Fahrt nicht bekannt. */
     val standingSec: Long? = null,
     /** Anzahl der Stopps unterwegs, null = nicht bekannt. */
-    val stopCount: Int? = null
+    val stopCount: Int? = null,
+    val category: TripCategory = TripCategory.NONE,
+    /** Grobe Route für Vorschau und Parkplatz, damit die Liste nicht jede ganze Route laden muss. */
+    val preview: List<GeoPosition> = emptyList()
 ) {
     /** Berechnet alle Punktzahlen neu. */
     fun withScores(): TripData = calculateSportScore().let { sport ->

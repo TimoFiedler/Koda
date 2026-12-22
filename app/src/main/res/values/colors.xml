@@ -1,92 +1,21 @@
 <resources>
-    <!-- Base Dark Reference - from screenshots -->
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <color name="background">#FF0B0F0E</color>
+    <color name="surface">#FF141A18</color>
+    <color name="surface_high">#FF1E2623</color>
+    <color name="outline">#FF2B3531</color>
+    <color name="text">#FFF1F5F3</color>
+    <color name="text_muted">#FF9AA8A2</color>
 
-    <!-- New Dark Palette - Reference Design -->
-    <color name="background_dark">#FF000000</color>
-    <color name="card_dark">#FF1C1C1E</color>
-    <color name="card_dark2">#FF232323</color>
-    <color name="card_dark3">#FF2C2C2E</color>
-    <color name="card_border_dark">#FF2C2C2E</color>
+    <!-- Feste Bedeutung, unabhängig vom gewählten Akzent -->
+    <color name="good">#FF6FE3A1</color>
+    <color name="warning">#FFFFC25C</color>
+    <color name="danger">#FFFF6B61</color>
 
-    <color name="text_white">#FFFFFFFF</color>
-    <color name="text_gray">#FF9E9E9E</color>
-    <color name="text_gray2">#FF8E8E93</color>
-    <color name="text_hint_dark">#FF636366</color>
-    <color name="text_secondary_dark">#FF8E8E93</color>
-
+    <!-- Wählbare Akzente -->
+    <color name="accent_green">#FF78FAAE</color>
     <color name="accent_teal">#FF6ECFC3</color>
-    <color name="accent_teal_dark">#FF5AC8BE</color>
-    <color name="accent_red">#FFFF3B30</color>
-    <color name="accent_red2">#FFFF453A</color>
-    <color name="accent_green">#FF30D158</color>
-    <color name="accent_green2">#FF34C759</color>
-    <color name="accent_blue">#FF5856D6</color>
-    <color name="accent_blue2">#FF5E5CE6</color>
-    <color name="accent_orange">#FFFF9F0A</color>
-    <color name="accent_orange2">#FFFF9500</color>
-    <color name="accent_purple">#FFAF52DE</color>
-    <color name="accent_purple2">#FF8E44AD</color>
-    <color name="accent_yellow">#FFFFCC02</color>
-
-    <!-- Legacy mapping - now point to dark theme for compatibility -->
-    <color name="cream_background">#FF000000</color>
-    <color name="cream_surface">#FF1C1C1E</color>
-    <color name="cream_card">#FF1C1C1E</color>
-    <color name="cream_border">#FF2C2C2E</color>
-    <color name="cream_border_light">#FF2C2C2E</color>
-
-    <color name="beige_light">#FF2C2C2E</color>
-    <color name="beige_medium">#FF3A3A3C</color>
-    <color name="beige_dark">#FF48484A</color>
-    <color name="beige_warm">#FF2C2C2E</color>
-
-    <color name="brown_primary">#FF6ECFC3</color>
-    <color name="brown_dark">#FF5AC8BE</color>
-    <color name="brown_light">#FF8E8E93</color>
-    <color name="brown_deep">#FFFFFFFF</color>
-    <color name="brown_mocha">#FF6ECFC3</color>
-
-    <color name="text_primary">#FFFFFFFF</color>
-    <color name="text_secondary">#FF9E9E9E</color>
-    <color name="text_hint">#FF636366</color>
-    <color name="text_tertiary">#FF8E8E93</color>
-
-    <color name="accent_gold">#FF6ECFC3</color>
-    <color name="accent_sand">#FF2C2C2E</color>
-    <color name="accent_mocha">#FF8E8E93</color>
-    <color name="accent_olive">#FF8E8E93</color>
-    <color name="accent_graphite">#FF636366</color>
-    <color name="accent_sage">#FF30D158</color>
-
-    <color name="success_green">#FF30D158</color>
-    <color name="error_muted">#FFFF3B30</color>
-
-    <color name="widget_bg_light">#FF1C1C1E</color>
-    <color name="widget_bg_dark">#FF1C1C1E</color>
-    <color name="widget_bg_transparent">#801C1C1E</color>
-    <color name="widget_bg_sand">#FF1C1C1E</color>
-    <color name="widget_bg_mocha">#FF1C1C1E</color>
-    <color name="widget_bg_graphite">#FF1C1C1E</color>
-
-    <color name="theme_creme_bg">#FF000000</color>
-    <color name="theme_sand_bg">#FF000000</color>
-    <color name="theme_mocca_bg">#FF000000</color>
-    <color name="theme_graphite_bg">#FF000000</color>
-
-    <color name="shadow_light">#0DFFFFFF</color>
-    <color name="shadow_medium">#1AFFFFFF</color>
-
-    <color name="status_online">#FF30D158</color>
-    <color name="status_offline">#FF636366</color>
-    <color name="status_charging">#FF6ECFC3</color>
-
-    <!-- Specific for reference UI -->
-    <color name="ref_blue">#FF5856D6</color>
-    <color name="ref_red">#FFFF3B30</color>
-    <color name="ref_teal">#FF6ECFC3</color>
-    <color name="ref_orange">#FFFF9F0A</color>
-    <color name="ref_green">#FF30D158</color>
-    <color name="ref_purple">#FFAF52DE</color>
+    <color name="accent_blue">#FF7FB4FF</color>
+    <color name="accent_orange">#FFFFB05C</color>
+    <color name="accent_violet">#FFC3A2FF</color>
+    <color name="on_accent">#FF07120D</color>
 </resources>

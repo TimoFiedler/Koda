@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
-import android.location.LocationManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -32,13 +31,15 @@ class AutoTripService : Service(), LocationListener {
         private const val NOTIFICATION_ID = 2
         private const val CHANNEL = "auto_trip_channel"
         private const val TICK_MS = 5_000L
+        private const val IDLE_INTERVAL_MS = 5_000L
+        private const val MOVING_INTERVAL_MS = 1_000L
 
         @Volatile
         var isRunning = false
             private set
     }
 
-    private lateinit var locationManager: LocationManager
+    private lateinit var locations: LocationSource
     private var detector: AutoTripDetector? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val handler = Handler(Looper.getMainLooper())
@@ -51,7 +52,7 @@ class AutoTripService : Service(), LocationListener {
 
     override fun onCreate() {
         super.onCreate()
-        locationManager = getSystemService(LocationManager::class.java)
+        locations = LocationSource(this, this)
         val channel = NotificationChannel(CHANNEL, "Auto Erkennung", NotificationManager.IMPORTANCE_LOW).also {
             it.description = "Automatische Fahrt Erkennung"
             it.setShowBadge(false)
@@ -84,8 +85,7 @@ class AutoTripService : Service(), LocationListener {
         loadThreshold()
 
         try {
-            // Nur GPS: Netzwerk-Ortung springt und liefert keine Geschwindigkeit
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 1f, this)
+            locations.start(IDLE_INTERVAL_MS)
         } catch (e: SecurityException) {
             Log.e(TAG, "Standort nicht freigegeben", e)
             leave()
@@ -107,9 +107,15 @@ class AutoTripService : Service(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        if (location.accuracy > 50f) return
+        if (location.accuracy > TripRecorder.MAX_ACCURACY_M) return
         val speedKmh = if (location.hasSpeed()) location.speed * 3.6 else null
-        detector?.let { handle(it, it.onSpeed(speedKmh, System.currentTimeMillis(), TripService.isRunning)) }
+        val current = detector ?: return
+        handle(current, current.onSpeed(speedKmh, System.currentTimeMillis(), TripService.isRunning))
+        // Im Stand reicht seltenes Nachsehen, das spart Akku. Bei Bewegung zählt jede Sekunde.
+        if (detector != null) {
+            val moving = TripService.isRunning || (speedKmh ?: 0.0) >= AutoTripDetector.STANDING_BELOW_KMH
+            locations.start(if (moving) MOVING_INTERVAL_MS else IDLE_INTERVAL_MS)
+        }
     }
 
     private fun handle(detector: AutoTripDetector, action: AutoTripDetector.Action) {
@@ -119,7 +125,7 @@ class AutoTripService : Service(), LocationListener {
                     updateNotification("Fahrt erkannt, Aufzeichnung nicht erlaubt - App öffnen")
                     return
                 }
-            AutoTripDetector.Action.STOP -> TripControl.stopTrip(this)
+            AutoTripDetector.Action.STOP -> TripControl.stopTrip(this, parked = true)
             AutoTripDetector.Action.NONE -> Unit
         }
         updateNotification(detector.status)
@@ -148,7 +154,7 @@ class AutoTripService : Service(), LocationListener {
         detector = null
         isRunning = false
         handler.removeCallbacks(tick)
-        locationManager.removeUpdates(this)
+        locations.stop()
     }
 
     override fun onDestroy() {
@@ -168,10 +174,11 @@ class AutoTripService : Service(), LocationListener {
         NotificationCompat.Builder(this, CHANNEL)
             .setContentTitle("Auto Erkennung")
             .setContentText(content)
-            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setSmallIcon(R.drawable.ic_auto)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(MainActivity.openIntent(this, MainActivity.TAB_DRIVE))
             .build()
 
     private var shownText = ""

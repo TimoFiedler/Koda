@@ -1,110 +1,525 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF000000"
-    android:orientation="vertical">
+    android:orientation="vertical"
+    android:background="@color/background">
 
-    <com.google.android.material.appbar.AppBarLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:background="#FF000000" app:elevation="0dp">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="20dp">
-            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-                <TextView android:id="@+id/tvDetailTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Fahrt" android:textSize="18sp" android:textStyle="bold" android:textColor="#FFFFFFFF" android:fontFamily="sans-serif-black" />
-                <TextView android:id="@+id/tvDetailSubtitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="0,3 km" android:textSize="12sp" android:textColor="#FF8E8E93" android:layout_marginTop="2dp" />
-            </LinearLayout>
-            <TextView android:id="@+id/tvDetailLevel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="EINSTEIGER" android:textSize="10sp" android:textStyle="bold" android:textColor="#FFFFFFFF" android:background="#FF2C2C2E" android:paddingHorizontal="12dp" android:paddingVertical="6dp" />
-        </LinearLayout>
-    </com.google.android.material.appbar.AppBarLayout>
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="2">
 
-    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="#FF000000">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp" android:background="#FF000000">
+        <org.osmdroid.views.MapView
+            android:id="@+id/map"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
 
-            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="20dp" app:cardElevation="0dp" android:backgroundTint="#FF1C1C1E" android:layout_marginBottom="12dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="16dp" android:paddingBottom="8dp">
-                        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Strecke" android:textSize="11sp" android:textAllCaps="true" android:textColor="#FF8E8E93" />
-                        <com.google.android.material.button.MaterialButton android:id="@+id/btnToggleMap" android:layout_width="wrap_content" android:layout_height="32dp" android:text="Satellit" app:cornerRadius="12dp" android:textSize="10sp" android:backgroundTint="#FF2C2C2E" android:textColor="#FFFFFFFF" app:elevation="0dp" android:layout_marginEnd="8dp" />
-                        <com.google.android.material.button.MaterialButton android:id="@+id/btnReplay" android:layout_width="wrap_content" android:layout_height="32dp" android:text="Replay" app:cornerRadius="12dp" android:textSize="10sp" android:backgroundTint="#FF6ECFC3" android:textColor="#FF000000" app:elevation="0dp" android:textStyle="bold" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/back"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            style="@style/Widget.App.IconButton"
+            app:icon="@drawable/ic_back"
+            android:contentDescription="Zurück"
+            android:layout_margin="10dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/mapStyle"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            style="@style/Widget.App.IconButton"
+            app:icon="@drawable/ic_layers"
+            android:contentDescription="Kartenstil wechseln"
+            android:layout_gravity="top|end"
+            android:layout_margin="10dp" />
+
+        <TextView
+            android:id="@+id/mapInfo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:textAppearance="@style/Text.Muted"
+            android:textColor="@color/text"
+            android:background="@drawable/pill"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="8dp"
+            android:layout_gravity="top|center_horizontal"
+            android:layout_marginTop="14dp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/legend"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="@drawable/pill"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp"
+            android:layout_gravity="bottom|start"
+            android:layout_margin="10dp" />
+
+        <TextView
+            android:id="@+id/attribution"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="© OpenStreetMap"
+            android:textAppearance="@style/Text.Muted"
+            android:textSize="11sp"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="6dp" />
+    </FrameLayout>
+
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="3">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="18dp"
+            android:paddingBottom="28dp">
+
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAppearance="@style/Text.Screen"
+                android:textSize="22sp" />
+
+            <TextView
+                android:id="@+id/subtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAppearance="@style/Text.Muted"
+                android:layout_marginTop="2dp"
+                android:layout_marginBottom="14dp" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical">
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/distance"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_distance"
+                            app:tileLabel="Strecke" />
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/duration"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_time"
+                            app:tileLabel="Dauer" />
                     </LinearLayout>
 
-                    <FrameLayout android:layout_width="match_parent" android:layout_height="340dp" android:background="#FF000000">
-                        <org.osmdroid.views.MapView
-                            android:id="@+id/mapSatellite"
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginTop="18dp"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical">
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/average"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_average"
+                            app:tileLabel="Schnitt" />
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/max"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_speed"
+                            app:tileLabel="Maximum" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginTop="18dp"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical">
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/standing"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_pause"
+                            app:tileLabel="Standzeit" />
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/ascent"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_altitude"
+                            app:tileLabel="Bergauf" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/chartCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:gravity="center_vertical">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:text="Tempo und Höhe"
+                            android:textAppearance="@style/Text.Section"
+                            android:layout_weight="1" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/replay"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            style="@style/Widget.App.Button.Quiet"
+                            android:text="Abspielen"
+                            app:icon="@drawable/ic_play"
+                            app:iconGravity="textStart" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/chartInfo"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Mit dem Finger über die Kurve fahren"
+                        android:textAppearance="@style/Text.Muted"
+                        android:layout_marginTop="4dp" />
+
+                    <com.skodadash.ultra.TripChartView
+                        android:id="@+id/chart"
+                        android:layout_width="match_parent"
+                        android:layout_height="170dp"
+                        android:layout_marginTop="10dp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Kategorie"
+                        android:textAppearance="@style/Text.Section"
+                        android:layout_marginBottom="8dp" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/categories"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:singleSelection="true"
+                        android:layout_marginBottom="10dp">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/categoryPrivate"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Privat"
+                            android:checkable="true" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/categoryCommute"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Arbeitsweg"
+                            android:checkable="true" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/categoryBusiness"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Geschäftlich"
+                            android:checkable="true" />
+                    </com.google.android.material.chip.ChipGroup>
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        style="@style/Widget.App.Input"
+                        android:hint="Name der Fahrt"
+                        android:layout_marginBottom="10dp">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/name"
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent" />
-                        <com.skodadash.ultra.TripMapView
-                            android:id="@+id/mapView"
+                            android:layout_height="wrap_content"
+                            android:inputType="textCapSentences"
+                            android:imeOptions="actionDone"
+                            android:importantForAutofill="no" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        style="@style/Widget.App.Input"
+                        android:hint="Notiz"
+                        android:layout_marginBottom="10dp">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/notes"
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:background="#00000000"
-                            android:visibility="gone" />
-                    </FrameLayout>
+                            android:layout_height="wrap_content"
+                            android:inputType="textCapSentences|textMultiLine"
+                            android:imeOptions="actionDone"
+                            android:importantForAutofill="no" />
+                    </com.google.android.material.textfield.TextInputLayout>
 
-                    <TextView android:id="@+id/tvSelectedEvent" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tippe auf Marker" android:textSize="12sp" android:textColor="#FF8E8E93" android:padding="14dp" />
-                    <TextView android:id="@+id/tvReplayInfo" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="" android:textSize="11sp" android:textColor="#FF6ECFC3" android:padding="12dp" android:visibility="gone" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/save"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        style="@style/Widget.App.Button.Quiet"
+                        android:text="Speichern" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="12dp">
-                <com.google.android.material.card.MaterialCardView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" app:cardCornerRadius="20dp" app:cardElevation="0dp" android:backgroundTint="#FF1C1C1E" android:layout_marginEnd="6dp">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
-                            <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_distance" app:tint="#FF8E8E93" android:layout_marginEnd="6dp" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Distanz" android:textSize="11sp" android:textColor="#FF8E8E93" />
-                        </LinearLayout>
-                        <TextView android:id="@+id/tvDetailStats" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#FFFFFFFF" android:lineSpacingExtra="3dp" />
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Kosten"
+                        android:textAppearance="@style/Text.Section"
+                        android:layout_marginBottom="14dp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical">
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/cost"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_money"
+                            app:tileLabel="Geschätzt" />
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/consumption"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_fuel"
+                            app:tileLabel="Verbrauch" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-                <com.google.android.material.card.MaterialCardView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" app:cardCornerRadius="20dp" app:cardElevation="0dp" android:backgroundTint="#FF1C1C1E" android:layout_marginStart="6dp">
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="8dp">
-                            <ImageView android:layout_width="16dp" android:layout_height="16dp" android:src="@drawable/ic_gforce" app:tint="#FF8E8E93" android:layout_marginEnd="6dp" />
-                            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Score" android:textSize="11sp" android:textColor="#FF8E8E93" />
-                        </LinearLayout>
-                        <TextView android:id="@+id/tvDetailScores" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#FFFFFFFF" android:lineSpacingExtra="3dp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginTop="18dp"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical">
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/co2"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_co2"
+                            app:tileLabel="CO₂" />
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/efficiency"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_trend"
+                            app:tileLabel="Fahrweise" />
                     </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="18dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Fahrstil"
+                        android:textAppearance="@style/Text.Section"
+                        android:layout_marginBottom="14dp" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical">
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/score"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_trophy"
+                            app:tileLabel="Punkte" />
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/style"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_gforce"
+                            app:tileLabel="Stil" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginTop="18dp"
+                        android:baselineAligned="false"
+                        android:gravity="center_vertical">
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/maxBrake"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_brake"
+                            app:tileLabel="Max. Verzögerung" />
+
+                        <com.skodadash.ultra.StatTile
+                            android:id="@+id/maxAccel"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            app:tileIcon="@drawable/ic_trend"
+                            app:tileLabel="Max. Beschleunigung" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/behavior"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="@style/Text.Muted"
+                        android:layout_marginTop="16dp"
+                        android:lineSpacingExtra="4dp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="8dp"
+                android:gravity="center_vertical">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/openMaps"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    style="@style/Widget.App.Button.Quiet"
+                    android:text="Route"
+                    app:icon="@drawable/ic_directions"
+                    app:iconGravity="textStart"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="8dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/exportGpx"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    style="@style/Widget.App.Button.Quiet"
+                    android:text="GPX"
+                    app:icon="@drawable/ic_document"
+                    app:iconGravity="textStart"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="8dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/share"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    style="@style/Widget.App.Button.Quiet"
+                    android:text="Teilen"
+                    app:icon="@drawable/ic_share"
+                    app:iconGravity="textStart"
+                    android:layout_weight="1" />
             </LinearLayout>
 
-            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="20dp" app:cardElevation="0dp" android:backgroundTint="#FF1C1C1E" android:layout_marginBottom="12dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Kosten &amp; Analyse" android:textSize="11sp" android:textAllCaps="true" android:textColor="#FF8E8E93" android:layout_marginBottom="10dp" />
-                    <TextView android:id="@+id/tvCostDetail" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="#FFFFFFFF" android:lineSpacingExtra="3dp" android:layout_marginBottom="10dp" />
-                    <TextView android:id="@+id/tvBehavior" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="#FF8E8E93" android:lineSpacingExtra="3dp" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="20dp" app:cardElevation="0dp" android:backgroundTint="#FF1C1C1E" android:layout_marginBottom="12dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Notiz" android:textSize="11sp" android:textAllCaps="true" android:textColor="#FF8E8E93" android:layout_marginBottom="10dp" />
-                    <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Name" app:boxCornerRadiusTopStart="12dp" app:boxCornerRadiusTopEnd="12dp" app:boxCornerRadiusBottomStart="12dp" app:boxCornerRadiusBottomEnd="12dp" android:layout_marginBottom="10dp" style="@style/Widget.Material3.TextInputLayout.OutlinedBox" app:boxStrokeColor="#FF2C2C2E" app:hintTextColor="#FF8E8E93">
-                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/etCustomName" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#FFFFFFFF" />
-                    </com.google.android.material.textfield.TextInputLayout>
-                    <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Notiz" app:boxCornerRadiusTopStart="12dp" app:boxCornerRadiusTopEnd="12dp" app:boxCornerRadiusBottomStart="12dp" app:boxCornerRadiusBottomEnd="12dp" android:layout_marginBottom="10dp" style="@style/Widget.Material3.TextInputLayout.OutlinedBox" app:boxStrokeColor="#FF2C2C2E" app:hintTextColor="#FF8E8E93">
-                        <com.google.android.material.textfield.TextInputEditText android:id="@+id/etNotes" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#FFFFFFFF" />
-                    </com.google.android.material.textfield.TextInputLayout>
-                    <com.google.android.material.button.MaterialButton android:id="@+id/btnSaveNote" android:layout_width="match_parent" android:layout_height="44dp" android:text="Speichern" app:cornerRadius="12dp" android:backgroundTint="#FF6ECFC3" android:textColor="#FF000000" android:textStyle="bold" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.card.MaterialCardView android:layout_width="match_parent" android:layout_height="wrap_content" app:cardCornerRadius="20dp" app:cardElevation="0dp" android:backgroundTint="#FF1C1C1E" android:layout_marginBottom="12dp">
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Events" android:textSize="11sp" android:textAllCaps="true" android:textColor="#FF8E8E93" android:layout_marginBottom="8dp" />
-                    <TextView android:id="@+id/tvDetailEvents" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp" android:textColor="#FFFFFFFF" android:lineSpacingExtra="3dp" />
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginBottom="8dp">
-                <com.google.android.material.button.MaterialButton android:id="@+id/btnOpenMaps" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:text="Maps" app:cornerRadius="12dp" android:backgroundTint="#FF1C1C1E" android:textColor="#FFFFFFFF" android:layout_marginEnd="4dp" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/btnShareTrip" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:text="Teilen" app:cornerRadius="12dp" android:backgroundTint="#FF1C1C1E" android:textColor="#FFFFFFFF" android:layout_marginEnd="4dp" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/btnExportGpx" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:text="GPX" app:cornerRadius="12dp" android:backgroundTint="#FF1C1C1E" android:textColor="#FFFFFFFF" />
-            </LinearLayout>
-
-            <com.google.android.material.button.MaterialButton android:id="@+id/btnDeleteTrip" android:layout_width="match_parent" android:layout_height="44dp" android:text="Löschen" app:cornerRadius="12dp" android:backgroundTint="#FF1C1C1E" android:textColor="#FFFF3B30" android:layout_marginBottom="12dp" />
-
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/delete"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                style="@style/Widget.App.Button.Danger"
+                android:text="Fahrt löschen"
+                app:icon="@drawable/ic_delete"
+                app:iconGravity="textStart" />
         </LinearLayout>
-    </ScrollView>
-
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnClose" android:layout_width="match_parent" android:layout_height="56dp" android:text="Schließen" android:layout_margin="16dp" app:cornerRadius="16dp" android:backgroundTint="#FF6ECFC3" android:textColor="#FF000000" android:textStyle="bold" />
-
+    </androidx.core.widget.NestedScrollView>
 </LinearLayout>

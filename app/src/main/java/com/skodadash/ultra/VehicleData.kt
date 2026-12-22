@@ -80,7 +80,7 @@ object VehicleText {
 
     fun percent(level: Level): String = level.percent?.let { "$it%" } ?: UNKNOWN
 
-    fun kilometers(value: Double?): String = value?.let { "${it.toInt()} km" } ?: UNKNOWN
+    fun kilometers(value: Double?): String = value?.let { String.format(java.util.Locale.GERMANY, "%,d km", it.toInt()) } ?: UNKNOWN
 
     fun lock(locked: Boolean?): String = when (locked) {
         true -> "Verriegelt"

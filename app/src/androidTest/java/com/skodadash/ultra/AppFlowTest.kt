@@ -9,14 +9,11 @@ import androidx.test.espresso.action.ViewActions.click
 import androidx.test.espresso.action.ViewActions.scrollTo
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
-import androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
-import androidx.test.espresso.matcher.ViewMatchers.isEnabled
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.hamcrest.Matchers.allOf
 import org.hamcrest.Matchers.containsString
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,28 +36,35 @@ class AppFlowTest {
     @After
     fun cleanUp() = resetApp()
 
-    private fun openTab(name: String) {
-        onView(allOf(withText(name), isDescendantOfA(withId(R.id.tabLayout)))).perform(click())
+    private fun openTab(id: Int) {
+        onView(withId(id)).perform(click())
     }
 
-    private fun startTripFromDashboard() {
-        openTab("Tracker")
-        openTab("Dashboard")
-        onView(withId(R.id.btnStartTrip)).perform(scrollTo(), click())
-        waitUntil("Fahrt läuft") { TripService.isRunning }
+    private fun eventually(what: String, check: () -> Unit) = waitUntil(what) {
+        try {
+            check()
+            true
+        } catch (_: AssertionError) {
+            false
+        } catch (_: androidx.test.espresso.NoMatchingViewException) {
+            false
+        }
     }
 
     @Test
     fun appStartsAndAllTabsOpen() {
         ActivityScenario.launch(MainActivity::class.java).use {
-            onView(withId(R.id.btnLogin)).check(matches(isEnabled()))
-            openTab("Tracker")
-            onView(withId(R.id.tvTotalDistance)).check(matches(isDisplayed()))
-            openTab("Profil")
-            onView(withId(R.id.etFinSettings)).check(matches(isDisplayed()))
-            openTab("Dashboard")
-            onView(withId(R.id.tvRange)).check(matches(isDisplayed()))
-            onView(withId(R.id.tvRange)).check(matches(withText("--")))
+            onView(withId(R.id.connect)).check(matches(isDisplayed()))
+            openTab(R.id.nav_drive)
+            onView(withId(R.id.speedometer)).check(matches(isDisplayed()))
+            openTab(R.id.nav_trips)
+            eventually("Hinweis ohne Fahrten") { onView(withId(R.id.emptyText)).check(matches(isDisplayed())) }
+            openTab(R.id.nav_stats)
+            onView(withId(R.id.totalDistance)).check(matches(isDisplayed()))
+            openTab(R.id.nav_settings)
+            onView(withId(R.id.vin)).check(matches(isDisplayed()))
+            openTab(R.id.nav_home)
+            onView(withId(R.id.drive)).check(matches(isDisplayed()))
         }
     }
 
@@ -68,25 +72,22 @@ class AppFlowTest {
     fun startAndStopTrip() {
         FakeGps().use { gps ->
             ActivityScenario.launch(MainActivity::class.java).use {
-                startTripFromDashboard()
+                onView(withId(R.id.drive)).perform(scrollTo(), click())
+                waitUntil("Fahrt läuft") { TripService.isRunning }
                 gps.drive(seconds = 12, kmh = 50.0)
-                onView(withId(R.id.btnStopTrip)).perform(scrollTo())
-                waitUntil("Knopf zum Beenden aktiv") {
-                    runCatching { onView(withId(R.id.btnStopTrip)).check(matches(isEnabled())) }.isSuccess
-                }
-                onView(withId(R.id.btnStopTrip)).perform(click())
+                eventually("Cockpit zeigt die Fahrt") { onView(withId(R.id.tripButton)).check(matches(withText("Fahrt beenden"))) }
+                onView(withId(R.id.gpsQuality)).check(matches(withText(containsString("5 m"))))
+                onView(withId(R.id.tripButton)).perform(click())
                 waitUntil("Fahrt beendet") { !TripService.isRunning }
 
                 val trip = TripStorage.get(app).getTrips().single()
                 assertFalse(trip.isAuto)
-                assertTrue("Strecke ${trip.distanceMeters} m", trip.distanceMeters in 50.0..200.0)
+                assertTrue("Strecke ${trip.distanceMeters} m", trip.distanceMeters in 110.0..190.0)
                 assertEquals(50.0, trip.maxSpeedKmh, 1.0)
                 assertFalse("Zwischenstand ist aufgeräumt", activeTripFile.exists())
 
-                openTab("Tracker")
-                waitUntil("Fahrt steht in der Liste") {
-                    runCatching { onView(withId(R.id.tvTileType)).check(matches(withText(containsString("Manuell")))) }.isSuccess
-                }
+                openTab(R.id.nav_trips)
+                eventually("Fahrt steht in der Liste") { onView(withId(R.id.tripName)).check(matches(isDisplayed())) }
             }
         }
     }
@@ -95,9 +96,9 @@ class AppFlowTest {
     fun autoDetectionStartsTripWhileAppIsInBackground() {
         FakeGps().use { gps ->
             ActivityScenario.launch(MainActivity::class.java).use {
-                openTab("Tracker")
-                openTab("Dashboard")
-                onView(withId(R.id.swAutoTrip)).perform(scrollTo(), click())
+                openTab(R.id.nav_drive)
+                eventually("Schalter bereit") { onView(withId(R.id.autoInfo)).check(matches(withText(containsString("km/h")))) }
+                onView(withId(R.id.autoSwitch)).perform(click())
                 waitUntil("Erkennung läuft") { AutoTripService.isRunning }
 
                 InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -105,7 +106,7 @@ class AppFlowTest {
                 // Kurz nach dem Verlassen gilt die App noch als sichtbar
                 SystemClock.sleep(12_000)
 
-                gps.drive(seconds = 5, kmh = 40.0)
+                gps.drive(seconds = 20, kmh = 40.0)
                 waitUntil("Auto-Fahrt läuft") { TripService.isRunning && TripService.isAutoStarted }
                 gps.drive(seconds = 10, kmh = 40.0)
                 TripControl.stopTrip(app)
@@ -121,8 +122,9 @@ class AppFlowTest {
     fun enablingAutoDetectionExplainsBackgroundLocation() {
         app.getSharedPreferences("hints", 0).edit().clear().commit()
         ActivityScenario.launch(MainActivity::class.java).use {
-            openTab("Profil")
-            onView(withId(R.id.swAutoTripSettings)).perform(scrollTo(), click())
+            openTab(R.id.nav_drive)
+            eventually("Schalter bereit") { onView(withId(R.id.autoInfo)).check(matches(withText(containsString("km/h")))) }
+            onView(withId(R.id.autoSwitch)).perform(click())
             onView(withText("Nicht jetzt")).inRoot(isDialog()).perform(click())
             waitUntil("Erkennung läuft") { AutoTripService.isRunning }
         }
@@ -168,10 +170,12 @@ class AppFlowTest {
                 points = fakePoints(60, start), events = listOf(TripEvent("BRAKE", start + 5, 2.0, 50.0, 8.0, 40.0)), customName = "Testfahrt"
             )
         )
-        val intent = Intent(app, TripDetailActivity::class.java).putExtra("trip_id", start)
+        val intent = Intent(app, TripDetailActivity::class.java).putExtra(TripDetailActivity.EXTRA_ID, start)
         ActivityScenario.launch<TripDetailActivity>(intent).use {
-            onView(withId(R.id.tvDetailTitle)).check(matches(withText("Testfahrt")))
-            onView(withId(R.id.btnDeleteTrip)).perform(scrollTo(), click())
+            eventually("Fahrt geladen") { onView(withId(R.id.title)).check(matches(withText("Testfahrt"))) }
+            onView(withId(R.id.categoryBusiness)).perform(scrollTo(), click())
+            waitUntil("Kategorie gespeichert") { TripStorage.get(app).getTrips().single().category == TripCategory.BUSINESS }
+            onView(withId(R.id.delete)).perform(scrollTo(), click())
             assertEquals(1, TripStorage.get(app).getTrips().size)
             onView(withText("Löschen")).inRoot(isDialog()).perform(click())
             waitUntil("Fahrt gelöscht") { TripStorage.get(app).getTrips().isEmpty() }

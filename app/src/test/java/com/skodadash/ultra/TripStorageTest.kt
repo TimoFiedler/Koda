@@ -1,6 +1,7 @@
 package com.skodadash.ultra
 
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -9,7 +10,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 class TripStorageTest {
     @get:Rule
@@ -25,7 +29,9 @@ class TripStorageTest {
             score = 42, customName = "Zur Arbeit", standingSec = 30, stopCount = 2, isAuto = true
         ).copy(notes = "Stau", tags = listOf("a", "b"))
         storage().saveTrip(original)
-        assertEquals(original, storage().getTripById(5))
+        val loaded = storage().getTripById(5)!!
+        assertEquals(original, loaded.copy(preview = emptyList()))
+        assertEquals(10, loaded.preview.size)
     }
 
     @Test
@@ -82,12 +88,13 @@ class TripStorageTest {
     fun `Name und Notiz ändern lässt die Route unberührt`() {
         val storage = storage()
         storage.saveTrip(trip(id = 1, points = points(5)))
-        assertTrue(storage.updateDetails(1, "Neu", "Text"))
+        assertTrue(storage.update(1) { it.copy(customName = "Neu", notes = "Text", category = TripCategory.BUSINESS) })
         val loaded = storage.getTripById(1)!!
         assertEquals("Neu", loaded.customName)
         assertEquals("Text", loaded.notes)
+        assertEquals(TripCategory.BUSINESS, loaded.category)
         assertEquals(5, loaded.points.size)
-        assertFalse(storage.updateDetails(99, "x", "y"))
+        assertFalse(storage.update(99) { it })
     }
 
     @Test
@@ -192,5 +199,45 @@ class TripStorageTest {
     fun `alte Fahrt ohne Punktzahl wird nachgerechnet`() {
         val raw = JSONArray().put(legacyTripJson(1_000).put("score", 0)).toString()
         assertTrue(storage(MapStore("trips_json" to raw)).getTrips().single().score > 0)
+    }
+
+    @Test
+    fun `Fahrten aus Version 6_3 bekommen nachträglich eine Vorschau`() {
+        storage().saveTrip(trip(id = 1, points = points(500)))
+        val file = File(dir, "1.json")
+        file.writeText(JSONObject(file.readText()).apply { remove("preview") }.toString())
+        val preview = storage().getTrips().single().preview
+        assertEquals(60, preview.size)
+        assertEquals(points(500).last().lat, preview.last().lat, 1e-9)
+        assertTrue("wird gemerkt", "preview" in file.readText())
+    }
+
+    @Test
+    fun `Sicherung und Einlesen auf einem neuen Handy`() {
+        storage().saveTrip(trip(id = 1, points = points(20), customName = "Eins"))
+        storage().saveTrip(trip(id = 2))
+        val zip = ByteArrayOutputStream().also { assertEquals(2, storage().exportTo(it)) }.toByteArray()
+
+        val other = TripStorage(File(temp.root, "neu"))
+        other.saveTrip(trip(id = 2, customName = "Schon da"))
+        assertEquals(ImportResult(added = 1, alreadyThere = 1, invalid = 0), other.importFrom(zip.inputStream()))
+        assertEquals("Eins", other.getTripById(1)!!.customName)
+        assertEquals(points(20), other.getTripById(1)!!.points)
+        assertEquals("Schon da", other.getTripById(2)!!.customName)
+    }
+
+    @Test
+    fun `fremde und kaputte Einträge in einer Sicherung schaden nicht`() {
+        val zip = ByteArrayOutputStream().also { out ->
+            ZipOutputStream(out).use { z ->
+                for ((name, text) in listOf("../../boese.json" to "{}", "5.json" to "{kaputt", "7.json" to legacyTripJson(7).toString(), "notiz.txt" to "x")) {
+                    z.putNextEntry(ZipEntry(name)); z.write(text.toByteArray()); z.closeEntry()
+                }
+            }
+        }.toByteArray()
+        assertEquals(ImportResult(1, 0, 3), storage().importFrom(zip.inputStream()))
+        assertEquals(listOf("7.json"), dir.list()!!.filter { it.endsWith(".json") })
+        assertFalse(File(temp.root.parentFile, "boese.json").exists())
+        assertEquals(ImportResult(0, 0, 0), storage().importFrom("keine zip-datei".byteInputStream()))
     }
 }

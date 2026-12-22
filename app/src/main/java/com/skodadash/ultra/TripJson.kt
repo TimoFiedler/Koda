@@ -30,6 +30,10 @@ object TripJson {
         put("tags", JSONArray(trip.tags))
         trip.standingSec?.let { put("standingSec", it) }
         trip.stopCount?.let { put("stopCount", it) }
+        if (trip.category != TripCategory.NONE) put("category", trip.category.key)
+        if (trip.preview.isNotEmpty()) {
+            put("preview", JSONArray().apply { trip.preview.forEach { put(JSONArray().put(finite(it.lat)).put(finite(it.lon))) } })
+        }
         put("events", JSONArray().apply {
             trip.events.forEach { e ->
                 put(JSONObject().apply {
@@ -87,7 +91,9 @@ object TripJson {
             tags = o.optJSONArray("tags")?.let { tags -> (0 until tags.length()).mapNotNull { tags.opt(it) as? String } }.orEmpty(),
             customName = o.opt("customName") as? String ?: "",
             standingSec = if (o.isNull("standingSec")) null else o.optLong("standingSec"),
-            stopCount = if (o.isNull("stopCount")) null else o.optInt("stopCount")
+            stopCount = if (o.isNull("stopCount")) null else o.optInt("stopCount"),
+            category = TripCategory.fromKey(o.textOrNull("category")),
+            preview = o.optJSONArray("preview")?.let(::previewFromJson).orEmpty()
         )
         // Sehr alte Fahrten haben noch keine Punktzahl
         return if (trip.score == 0 && trip.distanceMeters > 0) trip.withScores() else trip
@@ -115,6 +121,11 @@ object TripJson {
             }
             else -> null
         }
+    }
+
+    private fun previewFromJson(array: JSONArray): List<GeoPosition> = (0 until array.length()).mapNotNull { i ->
+        val pair = array.optJSONArray(i) ?: return@mapNotNull null
+        GeoPosition(pair.optDouble(0), pair.optDouble(1)).takeIf { it.lat.isFinite() && it.lon.isFinite() }
     }
 
     private fun eventsFromJson(array: JSONArray): List<TripEvent> = (0 until array.length()).mapNotNull { i ->

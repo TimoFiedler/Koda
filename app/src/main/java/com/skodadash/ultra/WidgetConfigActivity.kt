@@ -12,6 +12,7 @@ class WidgetConfigActivity : AppCompatActivity() {
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        Accent.applyTo(this)
         super.onCreate(savedInstanceState)
         binding = ActivityWidgetConfigBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -40,22 +41,18 @@ class WidgetConfigActivity : AppCompatActivity() {
             "minimal" -> binding.rbLayoutMinimal.isChecked = true
             else -> binding.rbLayoutCompact.isChecked = true
         }
-        when (prefs.getString("corner_radius", "medium")) {
-            "small" -> binding.rbCornerSmall.isChecked = true
-            "large" -> binding.rbCornerLarge.isChecked = true
-            else -> binding.rbCornerMedium.isChecked = true
-        }
         when (prefs.getString("text_size", "medium")) {
             "small" -> binding.rbTextSmall.isChecked = true
             "large" -> binding.rbTextLarge.isChecked = true
             else -> binding.rbTextMedium.isChecked = true
         }
-        when (prefs.getString("bg_style", "light")) {
+        when (prefs.getString("bg_style", "modern")) {
             "sand" -> binding.rbSand.isChecked = true
             "mocca" -> binding.rbMocca.isChecked = true
             "dark" -> binding.rbDark.isChecked = true
             "transparent" -> binding.rbTransparent.isChecked = true
-            else -> binding.rbLight.isChecked = true
+            "light" -> binding.rbLight.isChecked = true
+            else -> binding.rbModern.isChecked = true
         }
         when (prefs.getString("accent_color", "brown")) {
             "gold" -> binding.rbAccentGold.isChecked = true
@@ -75,7 +72,8 @@ class WidgetConfigActivity : AppCompatActivity() {
                 R.id.rbMocca -> "mocca"
                 R.id.rbDark -> "dark"
                 R.id.rbTransparent -> "transparent"
-                else -> "light"
+                R.id.rbLight -> "light"
+                else -> "modern"
             }
             val accentColor = when (binding.rgAccent.checkedRadioButtonId) {
                 R.id.rbAccentGold -> "gold"
@@ -88,11 +86,6 @@ class WidgetConfigActivity : AppCompatActivity() {
                 R.id.rbLayoutDetailed -> "detailed"
                 R.id.rbLayoutMinimal -> "minimal"
                 else -> "compact"
-            }
-            val cornerRadius = when (binding.rgCornerRadius.checkedRadioButtonId) {
-                R.id.rbCornerSmall -> "small"
-                R.id.rbCornerLarge -> "large"
-                else -> "medium"
             }
             val textSize = when (binding.rgTextSize.checkedRadioButtonId) {
                 R.id.rbTextSmall -> "small"
@@ -110,7 +103,6 @@ class WidgetConfigActivity : AppCompatActivity() {
                 putString("bg_style", bgStyle)
                 putString("accent_color", accentColor)
                 putString("layout_style", layoutStyle)
-                putString("corner_radius", cornerRadius)
                 putString("text_size", textSize)
                 putString("custom_bg_hex", binding.etCustomBgColor.text.toString().trim())
                 putString("custom_accent_hex", binding.etCustomAccentColor.text.toString().trim())

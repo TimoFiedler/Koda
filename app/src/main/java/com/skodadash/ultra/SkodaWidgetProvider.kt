@@ -47,7 +47,7 @@ class SkodaWidgetProvider : AppWidgetProvider() {
             val showOdo = configPrefs.getBoolean("show_odo", false)
             val showLock = configPrefs.getBoolean("show_lock", true)
             val showCharging = configPrefs.getBoolean("show_charging", true)
-            val bgStyle = configPrefs.getString("bg_style", "light") ?: "light"
+            val bgStyle = configPrefs.getString("bg_style", "modern") ?: "modern"
             val accentColor = configPrefs.getString("accent_color", "brown") ?: "brown"
             val layoutStyle = configPrefs.getString("layout_style", "compact") ?: "compact"
             val textSize = configPrefs.getString("text_size", "medium") ?: "medium"
@@ -60,14 +60,16 @@ class SkodaWidgetProvider : AppWidgetProvider() {
                 "mocca" -> R.drawable.widget_bg_mocha
                 "dark" -> R.drawable.widget_bg_dark
                 "transparent" -> R.drawable.widget_bg_transparent
-                else -> R.drawable.widget_bg
+                "light" -> R.drawable.widget_bg
+                else -> R.drawable.widget_bg_modern
             }
             views.setInt(R.id.widgetRoot, "setBackgroundResource", bgRes)
 
             val customBg = ColorHelper.parseColor(customBgHex)
             if (customBg != null) views.setInt(R.id.widgetRoot, "setBackgroundColor", customBg)
 
-            val isDark = if (customBg != null) ColorHelper.isDark(customBg) else bgStyle == "dark"
+            val isDark = if (customBg != null) ColorHelper.isDark(customBg) else bgStyle == "dark" || bgStyle == "modern"
+            val modern = customBg == null && bgStyle == "modern"
             var titleColor = if (isDark) 0xFFFFFEF9.toInt() else 0xFF3E2723.toInt()
             var secondaryColor = if (isDark) 0xFFBCAAA4.toInt() else 0xFF8D6E63.toInt()
             var accentTextColor = when (accentColor) {
@@ -76,6 +78,12 @@ class SkodaWidgetProvider : AppWidgetProvider() {
                 "olive" -> if (isDark) 0xFF8B8B6E.toInt() else 0xFF6B6B4F.toInt()
                 "graphite" -> if (isDark) 0xFF9E9E9E.toInt() else 0xFF616161.toInt()
                 else -> if (isDark) 0xFFD7CCC8.toInt() else 0xFF8B7355.toInt()
+            }
+
+            if (modern) {
+                titleColor = context.getColor(R.color.text)
+                secondaryColor = context.getColor(R.color.text_muted)
+                if (accentColor == "brown") accentTextColor = context.getColor(Accent.current(context).color)
             }
 
             ColorHelper.parseColor(customTextHex)?.let { titleColor = it; secondaryColor = it }
