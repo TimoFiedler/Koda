@@ -12,7 +12,8 @@ Widget für den Startbildschirm. Privates Projekt, keine offizielle App von Ško
 
 ## Einrichten
 
-1. APK installieren: Reiter **Actions** → letzter grüner Lauf → Artefakt **SkodaDash-APK**.
+1. APK installieren: neueste Version unter [Releases](https://github.com/TimoFiedler/Koda/releases/latest).
+   Beim Umstieg von einer älteren Version zuerst „Updates und Signatur“ lesen.
 2. In der MySkoda App unter Profil → Einstellungen → Drittanbieter-Zugriff einen API-Key erstellen.
 3. In SkodaDash API-Key und FIN eingeben und den Antrieb wählen (Verbrenner, Elektro, Hybrid).
 4. Standort **genau** freigeben. Für die Auto-Erkennung nach einem Handy-Neustart zusätzlich
@@ -85,6 +86,12 @@ dem PC enthält den API-Key im Klartext und gehört danach gelöscht.
 
 Das geht so nur für den Umstieg von Version 6.2 oder älter. Ab 6.3 sind API-Key und FIN an das Gerät
 gebunden und müssten neu eingegeben werden, die Fahrten lassen sich weiter so mitnehmen.
+
+### Neue Version veröffentlichen
+
+`versionCode` und `versionName` in `app/build.gradle.kts` erhöhen, den Abschnitt im CHANGELOG ergänzen und
+nach `main` mergen. Sind alle Tests grün, legt die CI den Release mit APK an. Gibt es die Version schon,
+passiert nichts.
 
 ## Entwickeln
 
